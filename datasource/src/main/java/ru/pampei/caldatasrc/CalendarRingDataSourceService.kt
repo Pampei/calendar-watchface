@@ -21,6 +21,7 @@ class CalendarRingDataSourceService : SuspendingComplicationDataSourceService() 
             return NoDataComplicationData()
         }
         val appContext = applicationContext
+        android.util.Log.d("CalData", "ring: update request")
         return try {
             val day = withContext(Dispatchers.IO) { CalendarData.loadToday(appContext) }
             val icon = Icon.createWithBitmap(RingRenderer.render(day.events, day.dayStart))
