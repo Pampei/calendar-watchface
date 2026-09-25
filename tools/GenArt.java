@@ -53,7 +53,7 @@ public class GenArt {
             double a = Math.toRadians(i * 6.0 - 90.0);
             boolean hour = i % 5 == 0;
             double r1 = hour ? 443 : 444;
-            double r2 = hour ? 405 : 428;
+            double r2 = hour ? 390 : 428;
             g.setColor(hour ? new Color(0xE8EAED) : new Color(0x5A616B));
             g.setStroke(new BasicStroke(hour ? 8f : 5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
             g.drawLine(
@@ -84,27 +84,39 @@ public class GenArt {
         return img;
     }
 
-    // streamlined hand: tapered capsule (round cap at both ends, no sharp corners)
-    static void taperedHand(Graphics2D g, double x0, double y0, double x1, double y1, double w0, double w1) {
-        double r0 = w0 / 2, r1 = w1 / 2;
-        double a0 = Math.toDegrees(Math.atan2(-(y1 - y0), x1 - x0)); // AWT screen angle, base -> tip
-        double c = Math.cos(Math.toRadians(a0 - 90));
-        double s = Math.sin(Math.toRadians(a0 - 90));
+    // dauphine (leaf) outline: sharp tip, widest just before the pivot, pointed tail
+    static Path2D dauphine(int cx, int tipY, int wideY, int halfW, int tailY) {
         Path2D p = new Path2D.Double();
-        p.moveTo(x0 + r0 * c, y0 - r0 * s);
-        p.append(new Arc2D.Double(x0 - r0, y0 - r0, 2 * r0, 2 * r0, a0 - 90, -180, Arc2D.OPEN), false); // base cap
-        p.lineTo(x1 - r1 * c, y1 + r1 * s);
-        p.append(new Arc2D.Double(x1 - r1, y1 - r1, 2 * r1, 2 * r1, a0 + 90, 180, Arc2D.OPEN), false);   // tip cap
+        p.moveTo(cx, tipY);
+        p.lineTo(cx - halfW, wideY);
+        p.lineTo(cx, tailY);
+        p.lineTo(cx + halfW, wideY);
         p.closePath();
+        return p;
+    }
+
+    // metallic finish: bright center ridge (bevel), slight darkening toward the
+    // tip, thin dark outline
+    static void fillMetal(Graphics2D g, Path2D p, int cx, int left, int right, int tipY, int tailY) {
+        g.setPaint(new LinearGradientPaint(left, 0, right, 0,
+                new float[]{0f, 0.5f, 1f},
+                new Color[]{new Color(0x99A2AE), new Color(0xF8FAFD), new Color(0x99A2AE)}));
         g.fill(p);
+        g.setPaint(new LinearGradientPaint(cx, tailY, cx, tipY,
+                new float[]{0f, 1f},
+                new Color[]{new Color(0, 0, 0, 0), new Color(0x14, 0x1B, 0x24, 0x40)}));
+        g.fill(p);
+        g.setColor(new Color(0x5A, 0x62, 0x6E, 110));
+        g.setStroke(new BasicStroke(1f));
+        g.draw(p);
     }
 
     // hand box: 28 x 216, pivot (14, 184)  [design 14 x 108, x=218 w=14]
     static BufferedImage hourHand() {
         BufferedImage img = rgba(28, 216);
         Graphics2D g = g2d(img);
-        g.setColor(new Color(0xF2F4F8));
-        taperedHand(g, 14, 204, 14, 16, 20, 8);
+        Path2D p = dauphine(14, 14, 186, 12, 214);
+        fillMetal(g, p, 14, 2, 26, 14, 214);
         g.dispose();
         return img;
     }
@@ -113,8 +125,8 @@ public class GenArt {
     static BufferedImage minuteHand() {
         BufferedImage img = rgba(22, 444);
         Graphics2D g = g2d(img);
-        g.setColor(new Color(0xF2F4F8));
-        taperedHand(g, 11, 430, 11, 15, 12, 6);
+        Path2D p = dauphine(11, 12, 398, 9, 438);
+        fillMetal(g, p, 11, 2, 20, 12, 438);
         g.dispose();
         return img;
     }
