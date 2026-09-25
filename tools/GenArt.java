@@ -129,12 +129,12 @@ public class GenArt {
     }
 
     // base glass colors (ARGB), same as RingRenderer
-    static final int GLOW_COLOR = 0x2E6FD1FF;
-    static final int BODY_INNER = 0x66A8E4FF;
-    static final int BODY_MID = 0x996FC3FF;
-    static final int BODY_OUTER = 0xB33F9FD8;
-    static final int EDGE_COLOR = 0x88CDEBFF;
-    static final float NORMAL_ALPHA = 0.72f;
+    static final int GLOW_COLOR = 0x126FD1FF;
+    static final int BODY_INNER = 0x4DA8E4FF;
+    static final int BODY_MID = 0xA66FC3FF;
+    static final int BODY_OUTER = 0xCC3F9FD8;
+    static final int EDGE_COLOR = 0x99CDEBFF;
+    static final float NORMAL_ALPHA = 0.55f;
 
     static int scaled(int color, float factor) {
         int a = (int) ((color >>> 24) * factor);
@@ -158,9 +158,9 @@ public class GenArt {
 
         double r = 424, sw = 17;
 
-        // 1) soft glow
+        // 1) faint glow
         g.setColor(new Color(scaled(GLOW_COLOR, alpha), true));
-        g.setStroke(new BasicStroke((float) (sw * 1.7), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setStroke(new BasicStroke((float) (sw * 1.4), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.draw(new Arc2D.Double(C - r, C - r, 2 * r, 2 * r, -a0, -sweep, Arc2D.OPEN));
 
         // 2) translucent glass body: transparent light inner rim -> deep outer rim
