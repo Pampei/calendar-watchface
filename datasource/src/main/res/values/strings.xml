@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Календарь: данные</string>
+    <string name="ring_label">Кольцо календаря</string>
+    <string name="next_event_label">Ближайшее событие</string>
+    <string name="date_label">Дата</string>
+    <string name="hint">Источники данных для циферблата «Calendar Clock»: цветные секции сегодняшних встреч по кругу и подпись ближайшего события.</string>
+    <string name="grant">Дать доступ к календарю</string>
+    <string name="granted">Доступ к календарю: дан</string>
+    <string name="denied">Доступ к календарю: не дан. Нажмите кнопку ниже, чтобы циферблат мог показывать события.</string>
+    <string name="note">Календарь читается с аккаунта, синхронизированного с часами.</string>
+</resources>

@@ -1,0 +1,122 @@
+<?xml version="1.0"?>
+<WatchFace width="450" height="450">
+  <Metadata key="CLOCK_TYPE" value="ANALOG" />
+  <Metadata key="PREVIEW_TIME" value="10:08:32" />
+  <Scene backgroundColor="#000000">
+
+    <!-- Static dial: background, ticks, numbers, calendar band track -->
+    <PartImage x="0" y="0" width="450" height="450">
+      <Image resource="dial" />
+      <Variant mode="AMBIENT" target="alpha" value="110" />
+    </PartImage>
+
+    <!-- Calendar ring: today's events as colored arc segments (from our data source app).
+          Delivered as SMALL_IMAGE: the system WearServices on older images rejects
+          PHOTO_IMAGE ("Unexpected complication data type"), SMALL_IMAGE works everywhere.
+          The data source supports both types; the manifest declares a single type
+          (older PackageChecker does not parse space-separated lists).
+          NOTE: no BoundingOval/BoundingBox on purpose - the bounding shape of a
+          ComplicationSlot is its TAP target; without it the slot is not clickable
+          (no touch ripple on tap). Image placement is explicit via the PartImage. -->
+    <ComplicationSlot
+        x="0" y="0" width="450" height="450"
+        slotId="1"
+        displayName="slot_calendar_ring"
+        supportedTypes="SMALL_IMAGE EMPTY">
+      <DefaultProviderPolicy
+          defaultSystemProvider="EMPTY"
+          defaultSystemProviderType="EMPTY"
+          primaryProvider="ru.pampei.caldatasrc/ru.pampei.caldatasrc.CalendarRingDataSourceService"
+          primaryProviderType="SMALL_IMAGE" />
+      <Complication type="SMALL_IMAGE">
+        <Variant mode="AMBIENT" target="alpha" value="150" />
+        <PartImage x="0" y="0" width="450" height="450">
+          <Image resource="[COMPLICATION.SMALL_IMAGE]" />
+        </PartImage>
+      </Complication>
+    </ComplicationSlot>
+
+    <!-- Next event, bottom (no bounding box: not clickable) -->
+    <ComplicationSlot
+        x="130" y="286" width="190" height="30"
+        slotId="2"
+        displayName="slot_next_event"
+        supportedTypes="SHORT_TEXT EMPTY">
+      <DefaultProviderPolicy
+          defaultSystemProvider="EMPTY"
+          defaultSystemProviderType="EMPTY"
+          primaryProvider="ru.pampei.caldatasrc/ru.pampei.caldatasrc.NextEventDataSourceService"
+          primaryProviderType="SHORT_TEXT" />
+      <Complication type="SHORT_TEXT">
+        <Variant mode="AMBIENT" target="alpha" value="150" />
+        <PartText x="0" y="0" width="190" height="30" tintColor="#4FC3F7">
+          <Text ellipsis="TRUE">
+            <Font family="SYNC_TO_DEVICE" size="16.0">
+              <Template><![CDATA[%s]]>
+                <Parameter expression="[COMPLICATION.TEXT]" />
+              </Template>
+            </Font>
+          </Text>
+        </PartText>
+      </Complication>
+    </ComplicationSlot>
+
+    <!-- Date, top (no bounding box: not clickable) -->
+    <ComplicationSlot
+        x="130" y="129" width="190" height="42"
+        slotId="3"
+        displayName="slot_date"
+        supportedTypes="SMALL_IMAGE EMPTY">
+      <DefaultProviderPolicy
+          defaultSystemProvider="EMPTY"
+          defaultSystemProviderType="EMPTY"
+          primaryProvider="ru.pampei.caldatasrc/ru.pampei.caldatasrc.DateImageDataSourceService"
+          primaryProviderType="SMALL_IMAGE" />
+      <Complication type="SMALL_IMAGE">
+        <Variant mode="AMBIENT" target="alpha" value="150" />
+        <PartImage x="0" y="0" width="190" height="42">
+          <Image resource="[COMPLICATION.SMALL_IMAGE]" />
+        </PartImage>
+      </Complication>
+    </ComplicationSlot>
+
+    <!-- Hands -->
+    <AnalogClock x="0" y="0" width="450" height="450">
+      <Variant mode="AMBIENT" target="alpha" value="192" />
+      <HourHand
+          resource="hour_hand"
+          x="218" y="133" width="14" height="108"
+          pivotX="0.5" pivotY="0.85185" />
+      <!-- x/width must be INTEGERS: the WFF XML parser uses Integer.parseInt
+           for these attributes and silently falls back to 0 on failure
+           (e.g. x="220.5" -> x=0), which moves the rotation pivot to the
+           left screen edge. Widths are even so that x + w/2 == 225 exactly. -->
+      <MinuteHand
+          resource="minute_hand"
+          x="219" y="27" width="12" height="222"
+          pivotX="0.5" pivotY="0.89189" />
+      <SecondHand
+          resource="second_hand"
+          x="223" y="21" width="4" height="238"
+          pivotX="0.5" pivotY="0.85714">
+        <Variant mode="AMBIENT" target="alpha" value="0" />
+        <Tick strength="0.5" duration="0.2" />
+      </SecondHand>
+    </AnalogClock>
+
+    <!-- Center cap -->
+    <PartDraw x="219" y="219" width="12" height="12">
+      <Ellipse x="0" y="0" width="12" height="12">
+        <Fill color="#F2F4F8" />
+      </Ellipse>
+      <Variant mode="AMBIENT" target="alpha" value="192" />
+    </PartDraw>
+    <PartDraw x="222" y="222" width="6" height="6">
+      <Ellipse x="0" y="0" width="6" height="6">
+        <Fill color="#FF6D5A" />
+      </Ellipse>
+      <Variant mode="AMBIENT" target="alpha" value="0" />
+    </PartDraw>
+
+  </Scene>
+</WatchFace>

@@ -1,0 +1,211 @@
+package ru.pampei.caldatasrc
+
+import android.content.ContentResolver
+import android.content.Context
+import android.graphics.Color
+import android.net.Uri
+import android.provider.CalendarContract
+import android.util.Log
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+const val DAY_MS = 86_400_000L
+
+data class TodayEvent(
+    val title: String,
+    val start: Long,
+    val end: Long,
+    val color: Int,
+)
+
+data class DayEvents(
+    val dayStart: Long,
+    val events: List<TodayEvent>,
+)
+
+object CalendarData {
+
+    fun loadToday(context: Context): DayEvents {
+        val c = Calendar.getInstance()
+        c.set(Calendar.HOUR_OF_DAY, 0)
+        c.set(Calendar.MINUTE, 0)
+        c.set(Calendar.SECOND, 0)
+        c.set(Calendar.MILLISECOND, 0)
+        val dayStart = c.timeInMillis
+        val dayEnd = dayStart + DAY_MS
+
+        val colors = readCalendarColors(context)
+        val list = mutableListOf<TodayEvent>()
+        val seen = mutableSetOf<Pair<Long, Long>>()
+        var skippedRecurring = 0
+        var skippedAllDay = 0
+        var wcsCount = 0
+        // Primary source: Google's Wearable Calendar Service (WCS) — the same store the
+        // Google Calendar app on the watch shows. Read-only, no permission required,
+        // instances are pre-expanded (recurring events included).
+        try {
+            val uri = Uri.parse(
+                "content://com.google.android.wearable.provider.calendar/instances/when/$dayStart/$dayEnd"
+            )
+            context.contentResolver.query(uri, WCS_PROJECTION, null, null, null)?.use { cursor ->
+                val iT = cursor.getColumnIndex("title")
+                val iB = cursor.getColumnIndex("begin")
+                val iE = cursor.getColumnIndex("end")
+                val iCol = cursor.getColumnIndex("eventColor")
+                val iA = cursor.getColumnIndex("allDay")
+                val iCal = cursor.getColumnIndex("calendar_id")
+                while (cursor.moveToNext()) {
+                    if (iA >= 0 && cursor.getInt(iA) != 0) continue
+                    val start = if (iB >= 0) cursor.getLong(iB) else 0L
+                    val end = if (iE >= 0) cursor.getLong(iE) else 0L
+                    if (end <= start || start < dayStart || start >= dayEnd) continue
+                    if (end - start >= DAY_MS) continue
+                    if (!seen.add(start to end)) continue
+                    val eventColor = if (iCol >= 0) cursor.getInt(iCol) else 0
+                    val calId = if (iCal >= 0) cursor.getLong(iCal) else 0L
+                    val color = eventColor.takeIf { it != 0 }
+                        ?: FALLBACK_COLORS[(calId % FALLBACK_COLORS.size).toInt()]
+                    val title = if (iT >= 0) cursor.getString(iT).orEmpty() else ""
+                    list += TodayEvent(title, start, end, color)
+                    wcsCount++
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "WCS query failed: ${e.message}")
+        }
+        // Secondary source: the system calendar provider (Samsung phone-watch channel,
+        // local calendars). The watch's Samsung provider does not expand future events in
+        // its Instances view, so read the raw Events table and filter for today.
+        var sysCount = 0
+        context.contentResolver.query(
+            CalendarContract.Events.CONTENT_URI,
+            arrayOf(
+                CalendarContract.Events.TITLE,
+                CalendarContract.Events.DTSTART,
+                CalendarContract.Events.DTEND,
+                CalendarContract.Events.CALENDAR_ID,
+                CalendarContract.Events.RRULE,
+                CalendarContract.Events.ALL_DAY,
+            ),
+            null,
+            null,
+            CalendarContract.Events.DTSTART + " ASC",
+        )?.use { cursor ->
+            val iT = cursor.getColumnIndexOrThrow(CalendarContract.Events.TITLE)
+            val iS = cursor.getColumnIndexOrThrow(CalendarContract.Events.DTSTART)
+            val iE = cursor.getColumnIndexOrThrow(CalendarContract.Events.DTEND)
+            val iC = cursor.getColumnIndexOrThrow(CalendarContract.Events.CALENDAR_ID)
+            val iR = cursor.getColumnIndex(CalendarContract.Events.RRULE)
+            val iA = cursor.getColumnIndex(CalendarContract.Events.ALL_DAY)
+            while (cursor.moveToNext()) {
+                val start = cursor.getLong(iS)
+                val end = cursor.getLong(iE)
+                if (end <= start) continue
+                val allDay = iA >= 0 && cursor.getInt(iA) != 0
+                if (allDay) {
+                    skippedAllDay++
+                    continue
+                }
+                val rrule = if (iR >= 0) cursor.getString(iR) else null
+                if (!rrule.isNullOrEmpty()) {
+                    // v1: recurring events are not expanded
+                    skippedRecurring++
+                    continue
+                }
+                if (start < dayStart || start >= dayEnd) continue
+                if (end - start >= DAY_MS) continue
+                if (!seen.add(start to end)) continue
+                val color = colors[cursor.getLong(iC)]
+                    ?.takeIf { Color.alpha(it) != 0 }
+                    ?: FALLBACK_COLORS[list.size % FALLBACK_COLORS.size]
+                list += TodayEvent(cursor.getString(iT).orEmpty(), start, end, color)
+                sysCount++
+            }
+        }
+        val day = DayEvents(dayStart, list)
+        val names = readCalendarNames(context)
+        Log.d(TAG, "loadToday: calendars=${names.size} events=${list.size} (wcs=$wcsCount system=$sysCount; skipped: allDay=$skippedAllDay recurring=$skippedRecurring)")
+        names.values.forEach { Log.d(TAG, "  calendar: $it") }
+        list.take(8).forEach { e ->
+            Log.d(TAG, "  event: ${fmt(e.start)}–${fmt(e.end)} '${e.title}' (color=${Integer.toHexString(e.color)})")
+        }
+        return day
+    }
+
+    private const val TAG = "CalData"
+
+    private val WCS_PROJECTION = arrayOf(
+        "title", "begin", "end", "eventColor", "allDay", "calendar_id",
+    )
+
+    private fun fmt(ts: Long): String =
+        SimpleDateFormat("HH:mm", Locale.US).format(Date(ts))
+
+    private fun readCalendarNames(context: Context): Map<Long, String> {
+        return try {
+            val map = mutableMapOf<Long, String>()
+            context.contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf("_id", "name", "account_name", "account_type"),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                val iId = cursor.getColumnIndexOrThrow("_id")
+                val iName = cursor.getColumnIndex("name")
+                val iAcc = cursor.getColumnIndex("account_name")
+                val iType = cursor.getColumnIndex("account_type")
+                while (cursor.moveToNext()) {
+                    val nm = if (iName >= 0) cursor.getString(iName) else "?"
+                    val an = if (iAcc >= 0) cursor.getString(iAcc) else "?"
+                    val at = if (iType >= 0) cursor.getString(iType) else "?"
+                    map[cursor.getLong(iId)] = "$nm [$an/$at]"
+                }
+            }
+            map
+        } catch (e: Exception) {
+            Log.w(TAG, "readCalendarNames failed: ${e.message}")
+            emptyMap()
+        }
+    }
+
+    private fun readCalendarColors(context: Context): Map<Long, Int> {
+        return try {
+            val map = mutableMapOf<Long, Int>()
+            val resolver: ContentResolver = context.contentResolver
+            resolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf(
+                    CalendarContract.Calendars._ID,
+                    CalendarContract.Calendars.CALENDAR_COLOR,
+                ),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                val iId = cursor.getColumnIndexOrThrow(CalendarContract.Calendars._ID)
+                val iColor = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_COLOR)
+                while (cursor.moveToNext()) {
+                    map[cursor.getLong(iId)] = cursor.getInt(iColor)
+                }
+            }
+            map
+        } catch (e: Exception) {
+            Log.w(TAG, "readCalendarColors failed: ${e.message}")
+            emptyMap()
+        }
+    }
+
+    private val FALLBACK_COLORS = intArrayOf(
+        0xFFEF5350.toInt(),
+        0xFFFF7043.toInt(),
+        0xFFFFB74D.toInt(),
+        0xFF66BB6A.toInt(),
+        0xFF42A5F5.toInt(),
+        0xFF7E57C2.toInt(),
+        0xFFEC407A.toInt(),
+        0xFF26C6DA.toInt(),
+    )
+}

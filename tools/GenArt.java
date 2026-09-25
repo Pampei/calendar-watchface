@@ -1,0 +1,214 @@
+import java.awt.*;
+import java.awt.geom.*;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import javax.imageio.ImageIO;
+
+public class GenArt {
+
+    static final int S = 2;          // scale factor (virtual 450 -> 900 px)
+    static final int V = 450 * S;    // virtual size in px
+    static final int C = V / 2;
+
+    static void init() {
+        System.setProperty("java.awt.headless", "true");
+    }
+
+    static Graphics2D g2d(BufferedImage img) {
+        Graphics2D g = img.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        return g;
+    }
+
+    static BufferedImage rgba(int w, int h) {
+        return new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+    }
+
+    static void save(BufferedImage img, String path) throws Exception {
+        File f = new File(path);
+        f.getParentFile().mkdirs();
+        ImageIO.write(img, "png", f);
+        System.out.println("wrote " + path + " (" + img.getWidth() + "x" + img.getHeight() + ")");
+    }
+
+    static void drawDialBase(Graphics2D g) {
+        // radial gradient background
+        RadialGradientPaint bg = new RadialGradientPaint(
+                new Point2D.Float(C, C - 80), 640f,
+                new float[]{0f, 0.55f, 1f},
+                new Color[]{new Color(0x1A212B), new Color(0x0E1218), new Color(0x07090C)});
+        g.setPaint(bg);
+        g.fillOval(-1, -1, V + 2, V + 2);
+
+        // no bezel: the calendar band IS the outer edge
+        // band track: center r=424 (RingRenderer BAND_RADIUS must match = 212/450)
+        g.setColor(new Color(0x151A21));
+        g.setStroke(new BasicStroke(44f));
+        g.drawOval(C - 424, C - 424, 848, 848);
+
+        // ticks (flush with the band's inner edge)
+        for (int i = 0; i < 60; i++) {
+            double a = Math.toRadians(i * 6.0 - 90.0);
+            boolean hour = i % 5 == 0;
+            double r1 = hour ? 443 : 444;
+            double r2 = hour ? 390 : 428;
+            g.setColor(hour ? new Color(0xE8EAED) : new Color(0x5A616B));
+            g.setStroke(new BasicStroke(hour ? 10f : 5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
+            g.drawLine(
+                    (int) Math.round(C + r1 * Math.cos(a)), (int) Math.round(C + r1 * Math.sin(a)),
+                    (int) Math.round(C + r2 * Math.cos(a)), (int) Math.round(C + r2 * Math.sin(a)));
+        }
+
+        // numbers (maximum useful area)
+        g.setColor(new Color(0xE8EAED));
+        g.setFont(new Font("Baskerville", Font.PLAIN, 88));
+        FontMetrics fm = g.getFontMetrics();
+        for (int h = 1; h <= 12; h++) {
+            double a = Math.toRadians(h * 30.0 - 90.0);
+            double r = 322;
+            double x = C + r * Math.cos(a);
+            double y = C + r * Math.sin(a);
+            String s = String.valueOf(h);
+            int w = fm.stringWidth(s);
+            g.drawString(s, (float) (x - w / 2.0), (float) (y + (fm.getAscent() - fm.getDescent()) / 2.0));
+        }
+    }
+
+    static BufferedImage dial() {
+        BufferedImage img = rgba(V, V);
+        Graphics2D g = g2d(img);
+        drawDialBase(g);
+        g.dispose();
+        return img;
+    }
+
+    // hand box: 28 x 216, pivot (14, 184)  [design 14 x 108, x=218 w=14]
+    static BufferedImage hourHand() {
+        BufferedImage img = rgba(28, 216);
+        Graphics2D g = g2d(img);
+        g.setColor(new Color(0xF2F4F8));
+        g.fillPolygon(new int[]{10, 18, 24, 24, 4, 4},
+                new int[]{12, 12, 190, 214, 214, 190}, 6);
+        g.dispose();
+        return img;
+    }
+
+    // hand box: 22 x 444, pivot (11, 396)  [design 12 x 222, x=219 w=12]
+    static BufferedImage minuteHand() {
+        BufferedImage img = rgba(22, 444);
+        Graphics2D g = g2d(img);
+        g.setColor(new Color(0xF2F4F8));
+        g.fillPolygon(new int[]{8, 14, 17, 17, 5, 5},
+                new int[]{12, 12, 390, 436, 436, 390}, 6);
+        g.dispose();
+        return img;
+    }
+
+    // hand box: 8 x 476, pivot (4, 408)  [design 4 x 238, x=223 w=4]
+    static BufferedImage secondHand() {
+        BufferedImage img = rgba(8, 476);
+        Graphics2D g = g2d(img);
+        g.setColor(new Color(0xFF6D5A));
+        g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.drawLine(4, 444, 4, 8);
+        g.fillOval(4 - 10, 432 - 10, 20, 20);   // counterweight
+        g.fillOval(4 - 10, 4 - 10, 20, 20);     // tip marker (now pointer on the band)
+        g.dispose();
+        return img;
+    }
+
+    // angleDeg: clock-face angle, clockwise from 12 o'clock
+    static void drawRotated(Graphics2D g, BufferedImage hand, int handW, int handH, int pivotY, double angleDeg) {
+        g.translate(C, C);
+        g.rotate(Math.toRadians(-angleDeg));
+        g.drawImage(hand, handW / -2, -pivotY, handW, handH, null);
+        g.rotate(Math.toRadians(angleDeg));
+        g.translate(-C, -C);
+    }
+
+    // 12-hour dial mapping (same as RingRenderer): 00:00/12:00 at the top,
+    // clockwise; hours given in 24h are reduced mod 12. AWT angles are
+    // counter-clockwise positive, so canvas CW angles are negated.
+    // "Liquid Glass" look: wide soft glow + translucent body with a radial
+    // gradient (light inner rim -> deep outer rim) + bright thin edge.
+    static void drawArc(Graphics2D g, double startH, double endH, boolean dashed) {
+        double a0 = (startH % 12.0) / 12.0 * 360.0 - 90.0;
+        double a1 = (endH % 12.0) / 12.0 * 360.0 - 90.0;
+        double sweep = a1 - a0;
+        while (sweep < 2.0) sweep += 360.0;
+
+        double r = 424, sw = 17;
+        // dash gap must be wider than the round caps so gaps stay visible
+        float[] dash = dashed ? new float[]{24f, 50f} : null;
+        int cap = BasicStroke.CAP_ROUND;
+
+        // 1) soft glow
+        g.setColor(new Color(0x2E6FD1FF, true));
+        g.setStroke(new BasicStroke((float) (sw * 1.7), cap, BasicStroke.JOIN_ROUND, 1f, dash, 0f));
+        g.draw(new Arc2D.Double(C - r, C - r, 2 * r, 2 * r, -a0, -sweep, Arc2D.OPEN));
+
+        // 2) translucent glass body: transparent light inner rim -> deep outer rim
+        float rInF = (float) ((r - sw / 2) / (r + sw * 0.8));
+        float rMidF = (float) (r / (r + sw * 0.8));
+        float rOutF = (float) ((r + sw / 2) / (r + sw * 0.8));
+        RadialGradientPaint body = new RadialGradientPaint(
+                new Point2D.Float(C, C), (float) (r + sw * 0.8),
+                new float[]{0f, rInF, rMidF, rOutF, 1f},
+                new Color[]{
+                        new Color(0x00000000, true),
+                        new Color(0x66A8E4FF, true),
+                        new Color(0x996FC3FF, true),
+                        new Color(0xB33F9FD8, true),
+                        new Color(0x00000000, true),
+                },
+                RadialGradientPaint.CycleMethod.NO_CYCLE);
+        g.setPaint(body);
+        g.setStroke(new BasicStroke((float) sw, cap, BasicStroke.JOIN_ROUND, 1f, dash, 0f));
+        g.draw(new Arc2D.Double(C - r, C - r, 2 * r, 2 * r, -a0, -sweep, Arc2D.OPEN));
+
+        // 3) bright edge highlight on the outer rim
+        double rh = r + sw * 0.30;
+        g.setColor(new Color(0x88CDEBFF, true));
+        g.setStroke(new BasicStroke(2.5f, cap, BasicStroke.JOIN_ROUND, 1f, dash, 0f));
+        g.draw(new Arc2D.Double(C - rh, C - rh, 2 * rh, 2 * rh, -a0, -sweep, Arc2D.OPEN));
+    }
+
+    static BufferedImage preview() throws Exception {
+        BufferedImage img = dial();
+        Graphics2D g = g2d(img);
+
+        drawArc(g, 9.0, 10.5, false);
+        drawArc(g, 11.5, 12.5, false);
+        drawArc(g, 15.0, 17.0, false);
+        drawArc(g, 15.5, 16.5, true);
+        drawArc(g, 19.0, 19.75, false);
+
+        BufferedImage hh = hourHand();
+        BufferedImage mh = minuteHand();
+        BufferedImage sh = secondHand();
+        // 10:08:32
+        drawRotated(g, hh, 28, 216, 184, (10 + 8.0 / 60.0) / 12.0 * 360.0);
+        drawRotated(g, mh, 22, 444, 396, (8 + 32.0 / 60.0) / 60.0 * 360.0);
+        drawRotated(g, sh, 8, 476, 408, 32.0 / 60.0 * 360.0);
+
+        // center cap
+        g.setColor(new Color(0xF2F4F8));
+        g.fillOval(C - 24, C - 24, 48, 48);
+        g.setColor(new Color(0xFF6D5A));
+        g.fillOval(C - 12, C - 12, 24, 24);
+        g.dispose();
+        return img;
+    }
+
+    public static void main(String[] args) throws Exception {
+        init();
+        String out = args[0];
+        save(dial(), out + "/dial.png");
+        save(hourHand(), out + "/hour_hand.png");
+        save(minuteHand(), out + "/minute_hand.png");
+        save(secondHand(), out + "/second_hand.png");
+        save(preview(), out + "/preview.png");
+    }
+}

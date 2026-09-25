@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_face_name">Calendar Clock</string>
+    <string name="slot_calendar_ring">Кольцо календаря</string>
+    <string name="slot_next_event">Ближайшее событие</string>
+    <string name="slot_date">Дата</string>
+</resources>
