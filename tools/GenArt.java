@@ -53,9 +53,9 @@ public class GenArt {
             double a = Math.toRadians(i * 6.0 - 90.0);
             boolean hour = i % 5 == 0;
             double r1 = hour ? 443 : 444;
-            double r2 = hour ? 390 : 428;
+            double r2 = hour ? 405 : 428;
             g.setColor(hour ? new Color(0xE8EAED) : new Color(0x5A616B));
-            g.setStroke(new BasicStroke(hour ? 10f : 5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
+            g.setStroke(new BasicStroke(hour ? 8f : 5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND));
             g.drawLine(
                     (int) Math.round(C + r1 * Math.cos(a)), (int) Math.round(C + r1 * Math.sin(a)),
                     (int) Math.round(C + r2 * Math.cos(a)), (int) Math.round(C + r2 * Math.sin(a)));
@@ -84,13 +84,27 @@ public class GenArt {
         return img;
     }
 
+    // streamlined hand: tapered capsule (round cap at both ends, no sharp corners)
+    static void taperedHand(Graphics2D g, double x0, double y0, double x1, double y1, double w0, double w1) {
+        double r0 = w0 / 2, r1 = w1 / 2;
+        double a0 = Math.toDegrees(Math.atan2(-(y1 - y0), x1 - x0)); // AWT screen angle, base -> tip
+        double c = Math.cos(Math.toRadians(a0 - 90));
+        double s = Math.sin(Math.toRadians(a0 - 90));
+        Path2D p = new Path2D.Double();
+        p.moveTo(x0 + r0 * c, y0 - r0 * s);
+        p.append(new Arc2D.Double(x0 - r0, y0 - r0, 2 * r0, 2 * r0, a0 - 90, -180, Arc2D.OPEN), false); // base cap
+        p.lineTo(x1 - r1 * c, y1 + r1 * s);
+        p.append(new Arc2D.Double(x1 - r1, y1 - r1, 2 * r1, 2 * r1, a0 + 90, 180, Arc2D.OPEN), false);   // tip cap
+        p.closePath();
+        g.fill(p);
+    }
+
     // hand box: 28 x 216, pivot (14, 184)  [design 14 x 108, x=218 w=14]
     static BufferedImage hourHand() {
         BufferedImage img = rgba(28, 216);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fillPolygon(new int[]{10, 18, 24, 24, 4, 4},
-                new int[]{12, 12, 190, 214, 214, 190}, 6);
+        taperedHand(g, 14, 204, 14, 16, 20, 8);
         g.dispose();
         return img;
     }
@@ -100,8 +114,7 @@ public class GenArt {
         BufferedImage img = rgba(22, 444);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fillPolygon(new int[]{8, 14, 17, 17, 5, 5},
-                new int[]{12, 12, 390, 436, 436, 390}, 6);
+        taperedHand(g, 11, 430, 11, 15, 12, 6);
         g.dispose();
         return img;
     }
@@ -129,7 +142,7 @@ public class GenArt {
     }
 
     // base glass colors (ARGB), same as RingRenderer
-    static final int GLOW_COLOR = 0x126FD1FF;
+    static final int GLOW_COLOR = 0x2E6FD1FF;
     static final int BODY_INNER = 0x4DA8E4FF;
     static final int BODY_MID = 0xA66FC3FF;
     static final int BODY_OUTER = 0xCC3F9FD8;
@@ -158,9 +171,9 @@ public class GenArt {
 
         double r = 424, sw = 17;
 
-        // 1) faint glow
+        // 1) soft glow
         g.setColor(new Color(scaled(GLOW_COLOR, alpha), true));
-        g.setStroke(new BasicStroke((float) (sw * 1.4), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setStroke(new BasicStroke((float) (sw * 1.7), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.draw(new Arc2D.Double(C - r, C - r, 2 * r, 2 * r, -a0, -sweep, Arc2D.OPEN));
 
         // 2) translucent glass body: transparent light inner rim -> deep outer rim

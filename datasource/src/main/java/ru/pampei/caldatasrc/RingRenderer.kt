@@ -17,8 +17,8 @@ object RingRenderer {
     // transparent light inner rim -> deep outer rim) + bright thin outer-rim
     // edge. Overlaps are expressed by opacity, not dashes: plain events are
     // more transparent, overlapping segments denser.
-    // faint halo only — water, not a flashlight
-    private const val GLOW_COLOR = 0x126FD1FF.toInt()
+    // soft halo — liquid glass
+    private const val GLOW_COLOR = 0x2E6FD1FF.toInt()
     private const val BODY_INNER = 0x4DA8E4FF.toInt()
     private const val BODY_MID = 0xA66FC3FF.toInt()
     private const val BODY_OUTER = 0xCC3F9FD8.toInt()
@@ -55,7 +55,7 @@ object RingRenderer {
             glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeCap = Paint.Cap.ROUND
-                strokeWidth = sw * 1.4f
+                strokeWidth = sw * 1.7f
                 color = scaled(GLOW_COLOR, alpha)
             },
             body = Paint(Paint.ANTI_ALIAS_FLAG).apply {
