@@ -128,25 +128,39 @@ public class GenArt {
         g.translate(-C, -C);
     }
 
+    // base glass colors (ARGB), same as RingRenderer
+    static final int GLOW_COLOR = 0x2E6FD1FF;
+    static final int BODY_INNER = 0x66A8E4FF;
+    static final int BODY_MID = 0x996FC3FF;
+    static final int BODY_OUTER = 0xB33F9FD8;
+    static final int EDGE_COLOR = 0x88CDEBFF;
+    static final float NORMAL_ALPHA = 0.72f;
+
+    static int scaled(int color, float factor) {
+        int a = (int) ((color >>> 24) * factor);
+        if (a < 0) a = 0;
+        if (a > 255) a = 255;
+        return (color & 0x00FFFFFF) | (a << 24);
+    }
+
     // 12-hour dial mapping (same as RingRenderer): 00:00/12:00 at the top,
     // clockwise; hours given in 24h are reduced mod 12. AWT angles are
     // counter-clockwise positive, so canvas CW angles are negated.
     // "Liquid Glass" look: wide soft glow + translucent body with a radial
     // gradient (light inner rim -> deep outer rim) + bright thin edge.
-    static void drawArc(Graphics2D g, double startH, double endH, boolean dashed) {
+    // Overlaps are denser (full alpha), plain events more transparent.
+    static void drawArc(Graphics2D g, double startH, double endH, boolean overlapped) {
         double a0 = (startH % 12.0) / 12.0 * 360.0 - 90.0;
         double a1 = (endH % 12.0) / 12.0 * 360.0 - 90.0;
         double sweep = a1 - a0;
         while (sweep < 2.0) sweep += 360.0;
+        float alpha = overlapped ? 1f : NORMAL_ALPHA;
 
         double r = 424, sw = 17;
-        // dash gap must be wider than the round caps so gaps stay visible
-        float[] dash = dashed ? new float[]{24f, 50f} : null;
-        int cap = BasicStroke.CAP_ROUND;
 
         // 1) soft glow
-        g.setColor(new Color(0x2E6FD1FF, true));
-        g.setStroke(new BasicStroke((float) (sw * 1.7), cap, BasicStroke.JOIN_ROUND, 1f, dash, 0f));
+        g.setColor(new Color(scaled(GLOW_COLOR, alpha), true));
+        g.setStroke(new BasicStroke((float) (sw * 1.7), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.draw(new Arc2D.Double(C - r, C - r, 2 * r, 2 * r, -a0, -sweep, Arc2D.OPEN));
 
         // 2) translucent glass body: transparent light inner rim -> deep outer rim
@@ -158,20 +172,20 @@ public class GenArt {
                 new float[]{0f, rInF, rMidF, rOutF, 1f},
                 new Color[]{
                         new Color(0x00000000, true),
-                        new Color(0x66A8E4FF, true),
-                        new Color(0x996FC3FF, true),
-                        new Color(0xB33F9FD8, true),
+                        new Color(scaled(BODY_INNER, alpha), true),
+                        new Color(scaled(BODY_MID, alpha), true),
+                        new Color(scaled(BODY_OUTER, alpha), true),
                         new Color(0x00000000, true),
                 },
                 RadialGradientPaint.CycleMethod.NO_CYCLE);
         g.setPaint(body);
-        g.setStroke(new BasicStroke((float) sw, cap, BasicStroke.JOIN_ROUND, 1f, dash, 0f));
+        g.setStroke(new BasicStroke((float) sw, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.draw(new Arc2D.Double(C - r, C - r, 2 * r, 2 * r, -a0, -sweep, Arc2D.OPEN));
 
         // 3) bright edge highlight on the outer rim
         double rh = r + sw * 0.30;
-        g.setColor(new Color(0x88CDEBFF, true));
-        g.setStroke(new BasicStroke(2.5f, cap, BasicStroke.JOIN_ROUND, 1f, dash, 0f));
+        g.setColor(new Color(scaled(EDGE_COLOR, alpha), true));
+        g.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.draw(new Arc2D.Double(C - rh, C - rh, 2 * rh, 2 * rh, -a0, -sweep, Arc2D.OPEN));
     }
 
