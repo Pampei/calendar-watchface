@@ -84,24 +84,33 @@ public class GenArt {
         return img;
     }
 
-    // dauphine (leaf) outline: sharp tip, widest just before the pivot, pointed tail
-    static Path2D dauphine(int cx, int tipY, int wideY, int halfW, int tailY) {
+    // breguet-style hand: constant width body, taper only at the very tip, short
+    // pointed tail, hollow rhombus cutout (even-odd fill)
+    static Path2D breguet(int cx, int tipY, int taperEndY, int bodyEndY, int tailY,
+                          int halfW, int holeTipY, int holeMidY, int holeTailY, int holeHalfW) {
         Path2D p = new Path2D.Double();
+        p.setWindingRule(Path2D.WIND_EVEN_ODD);
         p.moveTo(cx, tipY);
-        p.lineTo(cx - halfW, wideY);
+        p.lineTo(cx - halfW, taperEndY);
+        p.lineTo(cx - halfW, bodyEndY);
         p.lineTo(cx, tailY);
-        p.lineTo(cx + halfW, wideY);
+        p.lineTo(cx + halfW, bodyEndY);
+        p.lineTo(cx + halfW, taperEndY);
+        p.closePath();
+        p.moveTo(cx, holeTipY);
+        p.lineTo(cx - holeHalfW, holeMidY);
+        p.lineTo(cx, holeTailY);
+        p.lineTo(cx + holeHalfW, holeMidY);
         p.closePath();
         return p;
     }
 
     // hand box: 28 x 216, pivot (14, 184)  [design 14 x 108, x=218 w=14]
-    // solid lens/lozenge: pointed tip, widest just above the pivot, short pointed tail
     static BufferedImage hourHand() {
         BufferedImage img = rgba(28, 216);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fill(dauphine(14, 14, 170, 12, 212));
+        g.fill(breguet(14, 14, 80, 190, 212, 12, 100, 145, 185, 5));
         g.dispose();
         return img;
     }
@@ -111,7 +120,7 @@ public class GenArt {
         BufferedImage img = rgba(22, 444);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fill(dauphine(11, 12, 380, 9, 436));
+        g.fill(breguet(11, 12, 90, 400, 436, 9, 250, 330, 390, 4));
         g.dispose();
         return img;
     }
