@@ -84,10 +84,10 @@ public class GenArt {
         return img;
     }
 
-    // breguet-style hand: constant width body, taper only at the very tip, short
-    // pointed tail, hollow rhombus cutout (even-odd fill)
+    // breguet-style hand: long constant-width body, taper only at the very tip,
+    // short pointed tail, rectangular cutout in the middle (even-odd fill)
     static Path2D breguet(int cx, int tipY, int taperEndY, int bodyEndY, int tailY,
-                          int halfW, int holeTipY, int holeMidY, int holeTailY, int holeHalfW) {
+                          int halfW, int holeHalfW, int holeTopY, int holeBottomY) {
         Path2D p = new Path2D.Double();
         p.setWindingRule(Path2D.WIND_EVEN_ODD);
         p.moveTo(cx, tipY);
@@ -97,10 +97,10 @@ public class GenArt {
         p.lineTo(cx + halfW, bodyEndY);
         p.lineTo(cx + halfW, taperEndY);
         p.closePath();
-        p.moveTo(cx, holeTipY);
-        p.lineTo(cx - holeHalfW, holeMidY);
-        p.lineTo(cx, holeTailY);
-        p.lineTo(cx + holeHalfW, holeMidY);
+        p.moveTo(cx - holeHalfW, holeTopY);
+        p.lineTo(cx + holeHalfW, holeTopY);
+        p.lineTo(cx + holeHalfW, holeBottomY);
+        p.lineTo(cx - holeHalfW, holeBottomY);
         p.closePath();
         return p;
     }
@@ -110,7 +110,7 @@ public class GenArt {
         BufferedImage img = rgba(28, 216);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fill(breguet(14, 14, 80, 190, 212, 12, 100, 145, 185, 5));
+        g.fill(breguet(14, 8, 48, 192, 212, 12, 5, 102, 178));
         g.dispose();
         return img;
     }
@@ -120,7 +120,7 @@ public class GenArt {
         BufferedImage img = rgba(22, 444);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fill(breguet(11, 12, 90, 400, 436, 9, 250, 330, 390, 4));
+        g.fill(breguet(11, 8, 60, 404, 436, 9, 4, 240, 392));
         g.dispose();
         return img;
     }
