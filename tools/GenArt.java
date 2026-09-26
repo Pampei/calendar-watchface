@@ -95,28 +95,13 @@ public class GenArt {
         return p;
     }
 
-    // metallic finish: bright center ridge (bevel), slight darkening toward the
-    // tip, thin dark outline
-    static void fillMetal(Graphics2D g, Path2D p, int cx, int left, int right, int tipY, int tailY) {
-        g.setPaint(new LinearGradientPaint(left, 0, right, 0,
-                new float[]{0f, 0.5f, 1f},
-                new Color[]{new Color(0x99A2AE), new Color(0xF8FAFD), new Color(0x99A2AE)}));
-        g.fill(p);
-        g.setPaint(new LinearGradientPaint(cx, tailY, cx, tipY,
-                new float[]{0f, 1f},
-                new Color[]{new Color(0, 0, 0, 0), new Color(0x14, 0x1B, 0x24, 0x40)}));
-        g.fill(p);
-        g.setColor(new Color(0x5A, 0x62, 0x6E, 110));
-        g.setStroke(new BasicStroke(1f));
-        g.draw(p);
-    }
-
     // hand box: 28 x 216, pivot (14, 184)  [design 14 x 108, x=218 w=14]
+    // solid lens/lozenge: pointed tip, widest just above the pivot, short pointed tail
     static BufferedImage hourHand() {
         BufferedImage img = rgba(28, 216);
         Graphics2D g = g2d(img);
-        Path2D p = dauphine(14, 14, 186, 12, 214);
-        fillMetal(g, p, 14, 2, 26, 14, 214);
+        g.setColor(new Color(0xF2F4F8));
+        g.fill(dauphine(14, 14, 170, 12, 212));
         g.dispose();
         return img;
     }
@@ -125,8 +110,8 @@ public class GenArt {
     static BufferedImage minuteHand() {
         BufferedImage img = rgba(22, 444);
         Graphics2D g = g2d(img);
-        Path2D p = dauphine(11, 12, 398, 9, 438);
-        fillMetal(g, p, 11, 2, 20, 12, 438);
+        g.setColor(new Color(0xF2F4F8));
+        g.fill(dauphine(11, 12, 380, 9, 436));
         g.dispose();
         return img;
     }
