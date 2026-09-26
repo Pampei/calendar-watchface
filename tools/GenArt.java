@@ -61,6 +61,11 @@ public class GenArt {
                     (int) Math.round(C + r2 * Math.cos(a)), (int) Math.round(C + r2 * Math.sin(a)));
         }
 
+        // center hub: hollow ring the hands sit on (their rounded bases end inside the hole)
+        g.setColor(new Color(0xF2F4F8));
+        g.setStroke(new BasicStroke(10f));
+        g.drawOval(C - 19, C - 19, 38, 38);
+
         // numbers (maximum useful area)
         g.setColor(new Color(0xE8EAED));
         g.setFont(new Font("Baskerville", Font.PLAIN, 88));
@@ -84,23 +89,23 @@ public class GenArt {
         return img;
     }
 
-    // breguet-style hand: long constant-width body, taper only at the very tip,
-    // short pointed tail, rectangular cutout in the middle (even-odd fill)
-    static Path2D breguet(int cx, int tipY, int taperEndY, int bodyEndY, int tailY,
-                          int halfW, int holeHalfW, int holeTopY, int holeBottomY) {
+    // breguet-style hand: rounded (semicircular) base at the pivot, long
+    // constant-width body, taper only at the very tip, rectangular cutout that
+    // runs all the way down to the base (even-odd fill)
+    static Path2D breguet(int cx, int tipY, int taperEndY, int py,
+                          int halfW, int holeHalfW, int holeTopY) {
         Path2D p = new Path2D.Double();
         p.setWindingRule(Path2D.WIND_EVEN_ODD);
         p.moveTo(cx, tipY);
         p.lineTo(cx - halfW, taperEndY);
-        p.lineTo(cx - halfW, bodyEndY);
-        p.lineTo(cx, tailY);
-        p.lineTo(cx + halfW, bodyEndY);
+        p.lineTo(cx - halfW, py);
+        p.append(new Arc2D.Double(cx - halfW, py - halfW, 2 * halfW, 2 * halfW, 180, 180, Arc2D.OPEN), false);
         p.lineTo(cx + halfW, taperEndY);
         p.closePath();
         p.moveTo(cx - holeHalfW, holeTopY);
         p.lineTo(cx + holeHalfW, holeTopY);
-        p.lineTo(cx + holeHalfW, holeBottomY);
-        p.lineTo(cx - holeHalfW, holeBottomY);
+        p.lineTo(cx + holeHalfW, py);
+        p.lineTo(cx - holeHalfW, py);
         p.closePath();
         return p;
     }
@@ -110,7 +115,7 @@ public class GenArt {
         BufferedImage img = rgba(28, 236);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fill(breguet(14, 8, 34, 208, 234, 12, 5, 100, 206));
+        g.fill(breguet(14, 8, 34, 194, 12, 5, 100));
         g.dispose();
         return img;
     }
@@ -120,7 +125,7 @@ public class GenArt {
         BufferedImage img = rgba(22, 444);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fill(breguet(11, 8, 40, 404, 436, 9, 4, 170, 402));
+        g.fill(breguet(11, 8, 40, 396, 9, 4, 170));
         g.dispose();
         return img;
     }
