@@ -85,8 +85,8 @@
       <Variant mode="AMBIENT" target="alpha" value="192" />
       <HourHand
           resource="hour_hand"
-          x="218" y="133" width="14" height="108"
-          pivotX="0.5" pivotY="0.85185" />
+          x="218" y="128" width="14" height="118"
+          pivotX="0.5" pivotY="0.82203" />
       <!-- x/width must be INTEGERS: the WFF XML parser uses Integer.parseInt
            for these attributes and silently falls back to 0 on failure
            (e.g. x="220.5" -> x=0), which moves the rotation pivot to the

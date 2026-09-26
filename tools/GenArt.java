@@ -105,12 +105,12 @@ public class GenArt {
         return p;
     }
 
-    // hand box: 28 x 216, pivot (14, 184)  [design 14 x 108, x=218 w=14]
+    // hand box: 28 x 236, pivot (14, 194)  [design 14 x 118, x=218 y=128 w=14]
     static BufferedImage hourHand() {
-        BufferedImage img = rgba(28, 216);
+        BufferedImage img = rgba(28, 236);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fill(breguet(14, 8, 48, 192, 212, 12, 5, 102, 178));
+        g.fill(breguet(14, 8, 34, 208, 234, 12, 5, 100, 206));
         g.dispose();
         return img;
     }
@@ -120,7 +120,7 @@ public class GenArt {
         BufferedImage img = rgba(22, 444);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fill(breguet(11, 8, 60, 404, 436, 9, 4, 240, 392));
+        g.fill(breguet(11, 8, 40, 404, 436, 9, 4, 170, 402));
         g.dispose();
         return img;
     }
@@ -222,7 +222,7 @@ public class GenArt {
         BufferedImage mh = minuteHand();
         BufferedImage sh = secondHand();
         // 10:08:32
-        drawRotated(g, hh, 28, 216, 184, (10 + 8.0 / 60.0) / 12.0 * 360.0);
+        drawRotated(g, hh, 28, 236, 194, (10 + 8.0 / 60.0) / 12.0 * 360.0);
         drawRotated(g, mh, 22, 444, 396, (8 + 32.0 / 60.0) / 60.0 * 360.0);
         drawRotated(g, sh, 8, 476, 408, 32.0 / 60.0 * 360.0);
 
