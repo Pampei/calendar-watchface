@@ -90,10 +90,12 @@ object RingRenderer {
         }
         if (merged.isEmpty()) return emptyList()
 
+        val boundaryDiff = abs(angle12(windowStart, timeZone) - angle12(windowEnd, timeZone))
+        val boundaryGap = minOf(boundaryDiff, 360f - boundaryDiff)
         val wrapsAtBoundary = merged.size > 1 &&
             merged.first().start == windowStart &&
             merged.last().end == windowEnd &&
-            abs(angle12(windowStart, timeZone) - angle12(windowEnd, timeZone)) < 0.05f
+            boundaryGap < 0.05f
 
         return merged.mapIndexed { idx, seg ->
             val fullCircle = sweepDegrees(seg.start, seg.end, timeZone) >= 359.95f
