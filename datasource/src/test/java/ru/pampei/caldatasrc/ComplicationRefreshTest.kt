@@ -71,6 +71,7 @@ class ComplicationRefreshTest {
 
         for (action in ComplicationRefreshReceiver.HANDLED_ACTIONS) {
             requestedComponents.clear()
+            shadowAlarm.scheduledAlarms.clear()
             receiver.onReceive(context, Intent(action))
 
             assertEquals(

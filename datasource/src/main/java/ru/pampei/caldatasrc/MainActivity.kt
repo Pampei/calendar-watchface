@@ -18,7 +18,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        wasGranted = hasCalendarPermission()
+        wasGranted = savedInstanceState?.getBoolean(KEY_WAS_GRANTED, hasCalendarPermission())
+            ?: hasCalendarPermission()
 
         val hint = TextView(this).apply {
             text = getString(R.string.hint)
@@ -55,6 +56,11 @@ class MainActivity : Activity() {
             addView(note)
         }
         setContentView(layout)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_WAS_GRANTED, wasGranted)
     }
 
     override fun onResume() {
@@ -96,5 +102,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CALENDAR = 1
+        private const val KEY_WAS_GRANTED = "was_granted"
     }
 }
