@@ -26,12 +26,14 @@ class CalendarRingDataSourceService : SuspendingComplicationDataSourceService() 
         return try {
             val now = System.currentTimeMillis()
             val window = withContext(Dispatchers.IO) { CalendarData.loadWindow(appContext, now) }
+            if (window.events.isEmpty()) {
+                return NoDataComplicationData()
+            }
             val icon = Icon.createWithBitmap(
                 RingRenderer.render(window.events, window.windowStart, window.windowEnd),
             )
-            val count = window.events.size
             val description = PlainComplicationText.Builder(
-                text = if (count == 0) "Событий в ближайшие 12ч нет" else "$count событий в ближайшие 12ч",
+                text = "${window.events.size} событий в ближайшие 12ч",
             ).build()
             buildImageData(request.complicationType, icon, description)
         } catch (e: SecurityException) {
