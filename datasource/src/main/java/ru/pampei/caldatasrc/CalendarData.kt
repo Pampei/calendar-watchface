@@ -27,6 +27,8 @@ data class DayEvents(
 
 object CalendarData {
 
+    private data class DedupKey(val start: Long, val end: Long, val title: String)
+
     fun loadToday(context: Context): DayEvents {
         val c = Calendar.getInstance()
         c.set(Calendar.HOUR_OF_DAY, 0)
@@ -38,10 +40,11 @@ object CalendarData {
 
         val colors = readCalendarColors(context)
         val list = mutableListOf<TodayEvent>()
-        val seen = mutableSetOf<Pair<Long, Long>>()
+        val wcsCounts = mutableMapOf<DedupKey, Int>()
         var skippedRecurring = 0
         var skippedAllDay = 0
         var wcsCount = 0
+
         // Primary source: Google's Wearable Calendar Service (WCS) — the same store the
         // Google Calendar app on the watch shows. Read-only, no permission required,
         // instances are pre-expanded (recurring events included).
@@ -62,12 +65,13 @@ object CalendarData {
                     val end = if (iE >= 0) cursor.getLong(iE) else 0L
                     if (end <= start || start < dayStart || start >= dayEnd) continue
                     if (end - start >= DAY_MS) continue
-                    if (!seen.add(start to end)) continue
                     val eventColor = if (iCol >= 0) cursor.getInt(iCol) else 0
                     val calId = if (iCal >= 0) cursor.getLong(iCal) else 0L
                     val color = eventColor.takeIf { it != 0 }
-                        ?: FALLBACK_COLORS[(calId % FALLBACK_COLORS.size).toInt()]
+                        ?: FALLBACK_COLORS[Math.floorMod(calId, FALLBACK_COLORS.size.toLong()).toInt()]
                     val title = if (iT >= 0) cursor.getString(iT).orEmpty() else ""
+                    val key = DedupKey(start, end, title.trim())
+                    wcsCounts[key] = (wcsCounts[key] ?: 0) + 1
                     list += TodayEvent(title, start, end, color)
                     wcsCount++
                 }
@@ -75,64 +79,110 @@ object CalendarData {
         } catch (e: Exception) {
             Log.w(TAG, "WCS query failed: ${e.message}")
         }
+
         // Secondary source: the system calendar provider (Samsung phone-watch channel,
         // local calendars). The watch's Samsung provider does not expand future events in
         // its Instances view, so read the raw Events table and filter for today.
         var sysCount = 0
-        context.contentResolver.query(
-            CalendarContract.Events.CONTENT_URI,
-            arrayOf(
-                CalendarContract.Events.TITLE,
-                CalendarContract.Events.DTSTART,
-                CalendarContract.Events.DTEND,
-                CalendarContract.Events.CALENDAR_ID,
-                CalendarContract.Events.RRULE,
-                CalendarContract.Events.ALL_DAY,
-            ),
-            null,
-            null,
-            CalendarContract.Events.DTSTART + " ASC",
-        )?.use { cursor ->
-            val iT = cursor.getColumnIndexOrThrow(CalendarContract.Events.TITLE)
-            val iS = cursor.getColumnIndexOrThrow(CalendarContract.Events.DTSTART)
-            val iE = cursor.getColumnIndexOrThrow(CalendarContract.Events.DTEND)
-            val iC = cursor.getColumnIndexOrThrow(CalendarContract.Events.CALENDAR_ID)
-            val iR = cursor.getColumnIndex(CalendarContract.Events.RRULE)
-            val iA = cursor.getColumnIndex(CalendarContract.Events.ALL_DAY)
-            while (cursor.moveToNext()) {
-                val start = cursor.getLong(iS)
-                val end = cursor.getLong(iE)
-                if (end <= start) continue
-                val allDay = iA >= 0 && cursor.getInt(iA) != 0
-                if (allDay) {
-                    skippedAllDay++
-                    continue
+        try {
+            val selection =
+                "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} = 0)" +
+                    " AND (${CalendarContract.Events.STATUS} IS NULL OR ${CalendarContract.Events.STATUS} != ?)" +
+                    " AND ${CalendarContract.Events.DTEND} > ?" +
+                    " AND ${CalendarContract.Events.DTSTART} < ?"
+            val selectionArgs = arrayOf(
+                CalendarContract.Events.STATUS_CANCELED.toString(),
+                dayStart.toString(),
+                dayEnd.toString(),
+            )
+            context.contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(
+                    CalendarContract.Events.TITLE,
+                    CalendarContract.Events.DTSTART,
+                    CalendarContract.Events.DTEND,
+                    CalendarContract.Events.CALENDAR_ID,
+                    CalendarContract.Events.RRULE,
+                    CalendarContract.Events.ALL_DAY,
+                    CalendarContract.Events.DELETED,
+                    CalendarContract.Events.STATUS,
+                ),
+                selection,
+                selectionArgs,
+                CalendarContract.Events.DTSTART + " ASC",
+            )?.use { cursor ->
+                val iT = cursor.getColumnIndexOrThrow(CalendarContract.Events.TITLE)
+                val iS = cursor.getColumnIndexOrThrow(CalendarContract.Events.DTSTART)
+                val iE = cursor.getColumnIndexOrThrow(CalendarContract.Events.DTEND)
+                val iC = cursor.getColumnIndexOrThrow(CalendarContract.Events.CALENDAR_ID)
+                val iR = cursor.getColumnIndex(CalendarContract.Events.RRULE)
+                val iA = cursor.getColumnIndex(CalendarContract.Events.ALL_DAY)
+                val iD = cursor.getColumnIndex(CalendarContract.Events.DELETED)
+                val iSt = cursor.getColumnIndex(CalendarContract.Events.STATUS)
+                while (cursor.moveToNext()) {
+                    if (iD >= 0 && !cursor.isNull(iD) && cursor.getInt(iD) != 0) continue
+                    if (iSt >= 0 && !cursor.isNull(iSt) &&
+                        cursor.getInt(iSt) == CalendarContract.Events.STATUS_CANCELED
+                    ) continue
+                    val start = cursor.getLong(iS)
+                    val end = cursor.getLong(iE)
+                    if (end <= start) continue
+                    val allDay = iA >= 0 && cursor.getInt(iA) != 0
+                    if (allDay) {
+                        skippedAllDay++
+                        continue
+                    }
+                    val rrule = if (iR >= 0) cursor.getString(iR) else null
+                    if (!rrule.isNullOrEmpty()) {
+                        // v1: recurring events are not expanded
+                        skippedRecurring++
+                        continue
+                    }
+                    if (start < dayStart || start >= dayEnd) continue
+                    if (end - start >= DAY_MS) continue
+                    val title = cursor.getString(iT).orEmpty()
+                    val key = DedupKey(start, end, title.trim())
+                    val remaining = wcsCounts[key] ?: 0
+                    if (remaining > 0) {
+                        wcsCounts[key] = remaining - 1
+                        continue
+                    }
+                    val color = colors[cursor.getLong(iC)]
+                        ?.takeIf { Color.alpha(it) != 0 }
+                        ?: FALLBACK_COLORS[list.size % FALLBACK_COLORS.size]
+                    list += TodayEvent(title, start, end, color)
+                    sysCount++
                 }
-                val rrule = if (iR >= 0) cursor.getString(iR) else null
-                if (!rrule.isNullOrEmpty()) {
-                    // v1: recurring events are not expanded
-                    skippedRecurring++
-                    continue
-                }
-                if (start < dayStart || start >= dayEnd) continue
-                if (end - start >= DAY_MS) continue
-                if (!seen.add(start to end)) continue
-                val color = colors[cursor.getLong(iC)]
-                    ?.takeIf { Color.alpha(it) != 0 }
-                    ?: FALLBACK_COLORS[list.size % FALLBACK_COLORS.size]
-                list += TodayEvent(cursor.getString(iT).orEmpty(), start, end, color)
-                sysCount++
             }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "System calendar permission denied: ${e.message}")
+        } catch (e: Exception) {
+            Log.w(TAG, "System calendar query failed: ${e.message}")
         }
+
+        list.sortWith(compareBy<TodayEvent>({ it.start }, { it.end }, { it.title }))
+
         val day = DayEvents(dayStart, list)
-        val names = readCalendarNames(context)
-        Log.d(TAG, "loadToday: calendars=${names.size} events=${list.size} (wcs=$wcsCount system=$sysCount; skipped: allDay=$skippedAllDay recurring=$skippedRecurring)")
-        names.values.forEach { Log.d(TAG, "  calendar: $it") }
+        Log.d(
+            TAG,
+            "loadToday: events=${list.size} (wcs=$wcsCount system=$sysCount; skipped: allDay=$skippedAllDay recurring=$skippedRecurring)",
+        )
+        if (Log.isLoggable(TAG, Log.VERBOSE)) {
+            val names = readCalendarNames(context)
+            Log.v(TAG, "  calendars=${names.size}")
+            names.values.forEach { Log.v(TAG, "  calendar: $it") }
+        }
         list.take(8).forEach { e ->
             Log.d(TAG, "  event: ${fmt(e.start)}–${fmt(e.end)} '${e.title}' (color=${Integer.toHexString(e.color)})")
         }
         return day
     }
+
+    internal fun findNextEvent(events: List<TodayEvent>, now: Long): TodayEvent? =
+        events
+            .asSequence()
+            .filter { it.end > now }
+            .minWithOrNull(compareBy<TodayEvent>({ it.start }, { it.end }, { it.title }))
 
     private const val TAG = "CalData"
 
