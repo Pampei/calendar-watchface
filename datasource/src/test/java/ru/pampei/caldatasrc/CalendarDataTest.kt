@@ -87,12 +87,12 @@ class CalendarDataTest {
         ShadowContentResolver.registerProviderInternal(wcsAuthority, wcsProvider)
         ShadowContentResolver.registerProviderInternal(CalendarContract.AUTHORITY, sysProvider)
 
-        val day = CalendarData.loadToday(RuntimeEnvironment.getApplication())
-        assertEquals(listOf("Morning", "Standup", "Afternoon", "Evening"), day.events.map { it.title })
+        val window = CalendarData.loadWindow(RuntimeEnvironment.getApplication(), todayAt(8))
+        assertEquals(listOf("Morning", "Standup", "Afternoon", "Evening"), window.events.map { it.title })
 
-        val next = CalendarData.findNextEvent(day.events, todayAt(9, 30))
+        val next = CalendarData.findNextEvent(window.events, todayAt(9, 30))
         assertEquals("Morning", next?.title)
-        val nextAfterMorning = CalendarData.findNextEvent(day.events, todayAt(10, 0))
+        val nextAfterMorning = CalendarData.findNextEvent(window.events, todayAt(10, 0))
         assertEquals("Standup", nextAfterMorning?.title)
     }
 
@@ -130,8 +130,8 @@ class CalendarDataTest {
         ShadowContentResolver.registerProviderInternal(wcsAuthority, wcsProvider)
         ShadowContentResolver.registerProviderInternal(CalendarContract.AUTHORITY, sysProvider)
 
-        val day = CalendarData.loadToday(RuntimeEnvironment.getApplication())
-        assertEquals(listOf("1-on-1", "Interview", "Standup"), day.events.map { it.title })
+        val window = CalendarData.loadWindow(RuntimeEnvironment.getApplication(), todayAt(8))
+        assertEquals(listOf("1-on-1", "Interview", "Standup"), window.events.map { it.title })
     }
 
     @Test
@@ -155,9 +155,9 @@ class CalendarDataTest {
         ShadowContentResolver.registerProviderInternal(wcsAuthority, wcsProvider)
         ShadowContentResolver.registerProviderInternal(CalendarContract.AUTHORITY, sysProvider)
 
-        val day = CalendarData.loadToday(RuntimeEnvironment.getApplication())
-        assertEquals(1, day.events.size)
-        assertEquals("WCS Only", day.events.first().title)
+        val window = CalendarData.loadWindow(RuntimeEnvironment.getApplication(), todayAt(8))
+        assertEquals(1, window.events.size)
+        assertEquals("WCS Only", window.events.first().title)
     }
 
     @Test
@@ -186,11 +186,11 @@ class CalendarDataTest {
         }
         ShadowContentResolver.registerProviderInternal(CalendarContract.AUTHORITY, sysProvider)
 
-        val day = CalendarData.loadToday(RuntimeEnvironment.getApplication())
+        val window = CalendarData.loadWindow(RuntimeEnvironment.getApplication(), todayAt(8))
         assertNotNull("Expected SQL selection filter", capturedSelection)
         assertTrue(capturedSelection!!.contains(CalendarContract.Events.DELETED))
         assertTrue(capturedSelection!!.contains(CalendarContract.Events.STATUS))
         assertEquals(3, capturedArgs?.size)
-        assertEquals(listOf("Active"), day.events.map { it.title })
+        assertEquals(listOf("Active"), window.events.map { it.title })
     }
 }

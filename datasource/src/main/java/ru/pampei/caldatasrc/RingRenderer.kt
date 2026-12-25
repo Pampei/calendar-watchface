@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
+import java.util.Calendar
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -34,9 +35,37 @@ object RingRenderer {
 
     private class GlassPaints(val glow: Paint, val body: Paint, val edge: Paint)
 
-    fun render(events: List<TodayEvent>, dayStart: Long): Bitmap {
+    private data class ClippedEvent(
+        val start: Long,
+        val end: Long,
+        val drawStartDot: Boolean,
+    )
+
+    fun render(
+        events: List<TodayEvent>,
+        windowStart: Long,
+        windowEnd: Long = windowStart + WINDOW_MS,
+    ): Bitmap {
         val size = SIZE
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        if (windowEnd <= windowStart) return bitmap
+
+        val clipped = events.mapNotNull { ev ->
+            val s = maxOf(ev.start, windowStart)
+            val e = minOf(ev.end, windowEnd)
+            if (e <= s) {
+                null
+            } else {
+                ClippedEvent(
+                    start = s,
+                    end = e,
+                    drawStartDot = ev.start in windowStart until windowEnd,
+                )
+            }
+        }
+        if (clipped.isEmpty()) return bitmap
+
+        val refMidnight = midnightOf(windowStart)
         val canvas = Canvas(bitmap)
         val cx = size / 2f
         val cy = size / 2f
@@ -82,10 +111,10 @@ object RingRenderer {
             style = Paint.Style.FILL
             color = 0x99FFFFFF.toInt()
         }
-        for (ev in events) {
-            // intervals where this event overlaps another one
+        for (ev in clipped) {
+            // intervals where this event overlaps another one inside the window
             val overlaps = mutableListOf<Pair<Long, Long>>()
-            for (o in events) {
+            for (o in clipped) {
                 if (o === ev) continue
                 val s = maxOf(ev.start, o.start)
                 val e = minOf(ev.end, o.end)
@@ -113,17 +142,19 @@ object RingRenderer {
                 val e = pts[i + 1]
                 if (e <= s) continue
                 val overlapped = merged.any { m -> m.first < e && m.second > s }
-                drawGlassSegment(s, e, dayStart, cx, cy, bandRadius, sw, if (overlapped) overlapPaints else normalPaints, canvas)
+                drawGlassSegment(s, e, refMidnight, cx, cy, bandRadius, sw, if (overlapped) overlapPaints else normalPaints, canvas)
             }
 
-            val a0 = angle12(ev.start, dayStart)
-            val rad = Math.toRadians(a0.toDouble())
-            canvas.drawCircle(
-                cx + bandRadius * cos(rad).toFloat(),
-                cy + bandRadius * sin(rad).toFloat(),
-                sw * 0.30f,
-                dotPaint,
-            )
+            if (ev.drawStartDot) {
+                val a0 = angle12(ev.start, refMidnight)
+                val rad = Math.toRadians(a0.toDouble())
+                canvas.drawCircle(
+                    cx + bandRadius * cos(rad).toFloat(),
+                    cy + bandRadius * sin(rad).toFloat(),
+                    sw * 0.30f,
+                    dotPaint,
+                )
+            }
         }
         return bitmap
     }
@@ -131,7 +162,7 @@ object RingRenderer {
     private fun drawGlassSegment(
         s: Long,
         e: Long,
-        dayStart: Long,
+        refMidnight: Long,
         cx: Float,
         cy: Float,
         bandRadius: Float,
@@ -139,9 +170,11 @@ object RingRenderer {
         paints: GlassPaints,
         canvas: Canvas,
     ) {
-        val a0 = angle12(s, dayStart)
-        var sweep = angle12(e, dayStart) - a0
-        while (sweep < 0f) sweep += 360f
+        val a0 = angle12(s, refMidnight)
+        val sweep = ((e - s).toDouble() / 3_600_000.0 / 12.0 * 360.0)
+            .toFloat()
+            .coerceIn(0f, 360f)
+        if (sweep <= 0f) return
         // 1) soft glow
         canvas.drawArc(cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius, a0, sweep, false, paints.glow)
         // 2) translucent glass body
@@ -151,10 +184,20 @@ object RingRenderer {
         canvas.drawArc(cx - r, cy - r, cx + r, cy + r, a0, sweep, false, paints.edge)
     }
 
-    // 12-hour dial mapping: 00:00/12:00 at the top, 06:00/18:00 at 3 o'clock,
-    // so an event's arc lands exactly where a clock hand would point.
-    private fun angle12(time: Long, dayStart: Long): Float {
-        val hours12 = (time - dayStart) / 3600000.0 % 12.0
+    private fun midnightOf(ts: Long): Long =
+        Calendar.getInstance().apply {
+            timeInMillis = ts
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    // 12-hour dial mapping: 00:00/12:00 at the top, 03:00/15:00 at 3 o'clock,
+    // so an event's arc lands exactly where the hour hand points.
+    private fun angle12(time: Long, refMidnight: Long): Float {
+        val raw = (time - refMidnight) / 3_600_000.0 % 12.0
+        val hours12 = if (raw < 0.0) raw + 12.0 else raw
         return (hours12 / 12.0 * 360.0 - 90.0).toFloat()
     }
 }
