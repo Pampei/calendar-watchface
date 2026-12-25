@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import java.util.TimeZone
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -41,6 +42,81 @@ object RingRenderer {
         val drawStartDot: Boolean,
     )
 
+    internal data class ArcSegment(
+        val start: Long,
+        val end: Long,
+        val overlapped: Boolean,
+        val capStart: Boolean,
+        val capEnd: Boolean,
+    )
+
+    /**
+     * Flattens overlapping intervals into disjoint elementary segments, merges
+     * adjacent segments with the same overlap state, and marks which ends are
+     * free outer endpoints (needing rounded caps) vs internal junctions.
+     */
+    internal fun buildSegments(
+        intervals: List<Pair<Long, Long>>,
+        windowStart: Long,
+        windowEnd: Long,
+        timeZone: TimeZone = TimeZone.getDefault(),
+    ): List<ArcSegment> {
+        if (intervals.isEmpty()) return emptyList()
+        val points = sortedSetOf<Long>()
+        for ((s, e) in intervals) {
+            if (e > s) {
+                points += s
+                points += e
+            }
+        }
+        val pts = points.toList()
+        if (pts.size < 2) return emptyList()
+
+        data class RawSeg(val start: Long, val end: Long, val overlapped: Boolean)
+        val merged = mutableListOf<RawSeg>()
+        for (i in 0 until pts.size - 1) {
+            val s = pts[i]
+            val e = pts[i + 1]
+            if (e <= s) continue
+            val coverage = intervals.count { (evS, evE) -> evS < e && evE > s }
+            if (coverage == 0) continue
+            val overlapped = coverage >= 2
+            val last = merged.lastOrNull()
+            if (last != null && last.end == s && last.overlapped == overlapped) {
+                merged[merged.size - 1] = last.copy(end = e)
+            } else {
+                merged += RawSeg(s, e, overlapped)
+            }
+        }
+        if (merged.isEmpty()) return emptyList()
+
+        val boundaryDiff = abs(angle12(windowStart, timeZone) - angle12(windowEnd, timeZone))
+        val boundaryGap = minOf(boundaryDiff, 360f - boundaryDiff)
+        val wrapsAtBoundary = merged.size > 1 &&
+            merged.first().start == windowStart &&
+            merged.last().end == windowEnd &&
+            boundaryGap < 0.05f
+
+        return merged.mapIndexed { idx, seg ->
+            val fullCircle = sweepDegrees(seg.start, seg.end, timeZone) >= 359.95f
+            if (fullCircle) {
+                ArcSegment(seg.start, seg.end, seg.overlapped, capStart = false, capEnd = false)
+            } else {
+                val touchesPrev = (idx > 0 && merged[idx - 1].end == seg.start) ||
+                    (idx == 0 && wrapsAtBoundary)
+                val touchesNext = (idx + 1 < merged.size && merged[idx + 1].start == seg.end) ||
+                    (idx == merged.lastIndex && wrapsAtBoundary)
+                ArcSegment(
+                    start = seg.start,
+                    end = seg.end,
+                    overlapped = seg.overlapped,
+                    capStart = !touchesPrev,
+                    capEnd = !touchesNext,
+                )
+            }
+        }
+    }
+
     fun render(
         events: List<TodayEvent>,
         windowStart: Long,
@@ -67,6 +143,14 @@ object RingRenderer {
         }
         if (clipped.isEmpty()) return bitmap
 
+        val segments = buildSegments(
+            intervals = clipped.map { it.start to it.end },
+            windowStart = windowStart,
+            windowEnd = resolvedWindowEnd,
+            timeZone = timeZone,
+        )
+        if (segments.isEmpty()) return bitmap
+
         val canvas = Canvas(bitmap)
         val cx = size / 2f
         val cy = size / 2f
@@ -81,16 +165,16 @@ object RingRenderer {
             (bandRadius + sw / 2f) / gradRadius,
             1f,
         )
-        fun glassPaints(alpha: Float): GlassPaints = GlassPaints(
+        fun glassPaints(alpha: Float, cap: Paint.Cap): GlassPaints = GlassPaints(
             glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
+                strokeCap = cap
                 strokeWidth = sw * 1.7f
                 color = scaled(GLOW_COLOR, alpha)
             },
             body = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
+                strokeCap = cap
                 strokeWidth = sw
                 shader = RadialGradient(
                     cx, cy, gradRadius,
@@ -101,69 +185,89 @@ object RingRenderer {
             },
             edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeCap = Paint.Cap.ROUND
+                strokeCap = cap
                 strokeWidth = sw * 0.16f
                 color = scaled(EDGE_COLOR, alpha)
             },
         )
-        val normalPaints = glassPaints(NORMAL_ALPHA)
-        val overlapPaints = glassPaints(OVERLAP_ALPHA)
+        val normalRound = glassPaints(NORMAL_ALPHA, Paint.Cap.ROUND)
+        val overlapRound = glassPaints(OVERLAP_ALPHA, Paint.Cap.ROUND)
+        val normalButt = glassPaints(NORMAL_ALPHA, Paint.Cap.BUTT)
+        val overlapButt = glassPaints(OVERLAP_ALPHA, Paint.Cap.BUTT)
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = 0x99FFFFFF.toInt()
         }
-        for (ev in clipped) {
-            // intervals where this event overlaps another one inside the window
-            val overlaps = mutableListOf<Pair<Long, Long>>()
-            for (o in clipped) {
-                if (o === ev) continue
-                val s = maxOf(ev.start, o.start)
-                val e = minOf(ev.end, o.end)
-                if (e > s) overlaps += s to e
-            }
-            overlaps.sortBy { it.first }
-            val merged = mutableListOf<Pair<Long, Long>>()
-            for ((s, e) in overlaps) {
-                val last = merged.lastOrNull()
-                if (last != null && s <= last.second) {
-                    merged[merged.size - 1] = last.first to maxOf(last.second, e)
-                } else {
-                    merged += s to e
-                }
-            }
-            // split the event into plain/overlap segments
-            val points = sortedSetOf(ev.start, ev.end)
-            for ((s, e) in merged) {
-                if (s > ev.start) points += s
-                if (e < ev.end) points += e
-            }
-            val pts = points.toList()
-            for (i in 0 until pts.size - 1) {
-                val s = pts[i]
-                val e = pts[i + 1]
-                if (e <= s) continue
-                val overlapped = merged.any { m -> m.first < e && m.second > s }
-                drawGlassSegment(s, e, timeZone, cx, cy, bandRadius, sw, if (overlapped) overlapPaints else normalPaints, canvas)
-            }
 
-            if (ev.drawStartDot) {
-                val a0 = angle12(ev.start, timeZone)
-                val rad = Math.toRadians(a0.toDouble())
-                canvas.drawCircle(
-                    cx + bandRadius * cos(rad).toFloat(),
-                    cy + bandRadius * sin(rad).toFloat(),
-                    sw * 0.30f,
-                    dotPaint,
-                )
-            }
+        for (seg in segments) {
+            val roundPaints = if (seg.overlapped) overlapRound else normalRound
+            val buttPaints = if (seg.overlapped) overlapButt else normalButt
+            drawGlassSegment(seg, timeZone, size, cx, cy, bandRadius, sw, roundPaints, buttPaints, canvas)
+        }
+
+        val dotStarts = LinkedHashSet<Long>()
+        for (ev in clipped) {
+            if (!ev.drawStartDot || !dotStarts.add(ev.start)) continue
+            val a0 = angle12(ev.start, timeZone)
+            val rad = Math.toRadians(a0.toDouble())
+            canvas.drawCircle(
+                cx + bandRadius * cos(rad).toFloat(),
+                cy + bandRadius * sin(rad).toFloat(),
+                sw * 0.30f,
+                dotPaint,
+            )
         }
         return bitmap
     }
 
     private fun drawGlassSegment(
-        s: Long,
-        e: Long,
+        seg: ArcSegment,
         timeZone: TimeZone,
+        size: Int,
+        cx: Float,
+        cy: Float,
+        bandRadius: Float,
+        sw: Float,
+        roundPaints: GlassPaints,
+        buttPaints: GlassPaints,
+        canvas: Canvas,
+    ) {
+        val a0 = angle12(seg.start, timeZone)
+        val sweep = sweepDegrees(seg.start, seg.end, timeZone)
+        if (sweep <= 0f) return
+
+        // Standalone segment with both outer ends free: draw in a single ROUND pass.
+        if (seg.capStart && seg.capEnd && sweep < 359.95f) {
+            drawArcLayers(a0, sweep, cx, cy, bandRadius, sw, roundPaints, canvas)
+            return
+        }
+
+        // Segment touches a neighbor on at least one side (or forms a full 360° ring):
+        // draw the arc body with BUTT caps so adjacent segments never double-blend at junctions,
+        // and clip rounded half-caps strictly outside any free outer end.
+        drawArcLayers(a0, sweep, cx, cy, bandRadius, sw, buttPaints, canvas)
+
+        if (seg.capStart) {
+            canvas.save()
+            canvas.rotate(a0, cx, cy)
+            canvas.clipRect(cx, 0f, size.toFloat(), cy)
+            // Body lies in y > cy (clipped out); only the outer semicircle in y <= cy draws.
+            drawArcLayers(0f, 1f, cx, cy, bandRadius, sw, roundPaints, canvas)
+            canvas.restore()
+        }
+        if (seg.capEnd) {
+            canvas.save()
+            canvas.rotate(a0 + sweep, cx, cy)
+            canvas.clipRect(cx, cy, size.toFloat(), size.toFloat())
+            // Body lies in y < cy (clipped out); only the outer semicircle in y >= cy draws.
+            drawArcLayers(-1f, 1f, cx, cy, bandRadius, sw, roundPaints, canvas)
+            canvas.restore()
+        }
+    }
+
+    private fun drawArcLayers(
+        startAngle: Float,
+        sweepAngle: Float,
         cx: Float,
         cy: Float,
         bandRadius: Float,
@@ -171,16 +275,13 @@ object RingRenderer {
         paints: GlassPaints,
         canvas: Canvas,
     ) {
-        val a0 = angle12(s, timeZone)
-        val sweep = sweepDegrees(s, e, timeZone)
-        if (sweep <= 0f) return
         // 1) soft glow
-        canvas.drawArc(cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius, a0, sweep, false, paints.glow)
+        canvas.drawArc(cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius, startAngle, sweepAngle, false, paints.glow)
         // 2) translucent glass body
-        canvas.drawArc(cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius, a0, sweep, false, paints.body)
+        canvas.drawArc(cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius, startAngle, sweepAngle, false, paints.body)
         // 3) bright edge highlight on the outer rim
         val r = bandRadius + sw * 0.30f
-        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, a0, sweep, false, paints.edge)
+        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, startAngle, sweepAngle, false, paints.edge)
     }
 
     /**
