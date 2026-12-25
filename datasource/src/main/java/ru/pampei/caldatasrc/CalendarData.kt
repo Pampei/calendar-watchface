@@ -9,6 +9,7 @@ import android.util.Log
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 const val DAY_MS = 86_400_000L
 const val WINDOW_MS = 12 * 3_600_000L
@@ -31,15 +32,30 @@ object CalendarData {
     private data class DedupKey(val start: Long, val end: Long, val title: String)
 
     /**
+     * Computes the end of the 12-hour dial window starting at [windowStart].
+     * On spring-forward DST transitions (where 12 real hours would span > 12
+     * wall-clock hours and wrap past the start angle on a 12-hour dial),
+     * clamps the window end to 12 wall-clock hours so angles never collide.
+     */
+    fun windowEndFor(
+        windowStart: Long,
+        timeZone: TimeZone = TimeZone.getDefault(),
+    ): Long {
+        val rawEnd = windowStart + WINDOW_MS
+        val offsetDiff = timeZone.getOffset(rawEnd) - timeZone.getOffset(windowStart)
+        return if (offsetDiff > 0) rawEnd - offsetDiff else rawEnd
+    }
+
+    /**
      * Loads calendar events intersecting the sliding 12-hour window
-     * `[windowStart, windowEnd)` (default `[now, now + 12h)`).
+     * `[windowStart, windowEnd)` (default `[now, windowEndFor(now))`).
      * Returned events keep their original `start`/`end` timestamps so callers
      * can display the real start time (NextEvent) or clip arcs (RingRenderer).
      */
     fun loadWindow(
         context: Context,
         windowStart: Long = System.currentTimeMillis(),
-        windowEnd: Long = windowStart + WINDOW_MS,
+        windowEnd: Long = windowEndFor(windowStart),
     ): WindowEvents {
         val colors = readCalendarColors(context)
         val list = mutableListOf<TodayEvent>()
