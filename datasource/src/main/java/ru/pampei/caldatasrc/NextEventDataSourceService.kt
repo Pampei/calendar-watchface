@@ -23,7 +23,7 @@ class NextEventDataSourceService : SuspendingComplicationDataSourceService() {
         return try {
             val day = withContext(Dispatchers.IO) { CalendarData.loadToday(appContext) }
             val now = System.currentTimeMillis()
-            val next = day.events.firstOrNull { it.end > now } ?: return NoDataComplicationData()
+            val next = CalendarData.findNextEvent(day.events, now) ?: return NoDataComplicationData()
 
             val time = DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault())
                 .format(Date(next.start))
