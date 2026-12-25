@@ -26,6 +26,7 @@ class DateImageDataSourceService : SuspendingComplicationDataSourceService() {
                 SimpleDateFormat("EEE d.MM", Locale.getDefault()).format(Date())
             }
             android.util.Log.d("CalData", "date image: '$text'")
+            ComplicationRefresh.scheduleNextMidnight(appContext)
             val icon = Icon.createWithBitmap(DateRenderer.render(appContext, text))
             SmallImageComplicationData.Builder(
                 smallImage = SmallImageFactory.create(icon),

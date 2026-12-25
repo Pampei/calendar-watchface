@@ -1,5 +1,6 @@
 package ru.pampei.caldatasrc
 
+import android.text.format.DateFormat
 import androidx.wear.watchface.complications.data.ComplicationData
 import androidx.wear.watchface.complications.data.ComplicationType
 import androidx.wear.watchface.complications.data.NoDataComplicationData
@@ -9,9 +10,7 @@ import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 
 class NextEventDataSourceService : SuspendingComplicationDataSourceService() {
 
@@ -25,8 +24,7 @@ class NextEventDataSourceService : SuspendingComplicationDataSourceService() {
             val window = withContext(Dispatchers.IO) { CalendarData.loadWindow(appContext, now) }
             val next = CalendarData.findNextEvent(window.events, now) ?: return NoDataComplicationData()
 
-            val time = DateFormat.getTimeInstance(DateFormat.SHORT, Locale.getDefault())
-                .format(Date(next.start))
+            val time = DateFormat.getTimeFormat(appContext).format(Date(next.start))
             val maxLen = 16
             val title = if (next.title.length > maxLen) {
                 next.title.take(maxLen - 1) + "…"

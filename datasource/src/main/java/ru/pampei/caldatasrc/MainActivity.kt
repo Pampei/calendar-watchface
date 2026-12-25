@@ -14,9 +14,12 @@ class MainActivity : Activity() {
 
     private lateinit var statusView: TextView
     private lateinit var button: Button
+    private var wasGranted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        wasGranted = savedInstanceState?.getBoolean(KEY_WAS_GRANTED, hasCalendarPermission())
+            ?: hasCalendarPermission()
 
         val hint = TextView(this).apply {
             text = getString(R.string.hint)
@@ -55,6 +58,11 @@ class MainActivity : Activity() {
         setContentView(layout)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_WAS_GRANTED, wasGranted)
+    }
+
     override fun onResume() {
         super.onResume()
         refresh()
@@ -66,19 +74,34 @@ class MainActivity : Activity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CALENDAR &&
+            grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        ) {
+            wasGranted = true
+            ComplicationRefresh.refreshCalendar(this)
+        }
         refresh()
     }
 
-    private fun refresh() {
-        val granted = ContextCompat.checkSelfPermission(
+    private fun hasCalendarPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.READ_CALENDAR,
         ) == PackageManager.PERMISSION_GRANTED
+
+    private fun refresh() {
+        val granted = hasCalendarPermission()
+        if (granted && !wasGranted) {
+            ComplicationRefresh.refreshCalendar(this)
+        }
+        wasGranted = granted
         statusView.text = getString(if (granted) R.string.granted else R.string.denied)
         button.visibility = if (granted) Button.GONE else Button.VISIBLE
     }
 
     companion object {
         private const val REQUEST_CALENDAR = 1
+        private const val KEY_WAS_GRANTED = "was_granted"
     }
 }
