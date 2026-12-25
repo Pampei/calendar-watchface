@@ -5,7 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Shader
-import java.util.Calendar
+import java.util.TimeZone
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -44,28 +44,29 @@ object RingRenderer {
     fun render(
         events: List<TodayEvent>,
         windowStart: Long,
-        windowEnd: Long = windowStart + WINDOW_MS,
+        windowEnd: Long? = null,
+        timeZone: TimeZone = TimeZone.getDefault(),
     ): Bitmap {
         val size = SIZE
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        if (windowEnd <= windowStart) return bitmap
+        val resolvedWindowEnd = windowEnd ?: CalendarData.windowEndFor(windowStart, timeZone)
+        if (resolvedWindowEnd <= windowStart) return bitmap
 
         val clipped = events.mapNotNull { ev ->
             val s = maxOf(ev.start, windowStart)
-            val e = minOf(ev.end, windowEnd)
+            val e = minOf(ev.end, resolvedWindowEnd)
             if (e <= s) {
                 null
             } else {
                 ClippedEvent(
                     start = s,
                     end = e,
-                    drawStartDot = ev.start in windowStart until windowEnd,
+                    drawStartDot = ev.start in windowStart until resolvedWindowEnd,
                 )
             }
         }
         if (clipped.isEmpty()) return bitmap
 
-        val refMidnight = midnightOf(windowStart)
         val canvas = Canvas(bitmap)
         val cx = size / 2f
         val cy = size / 2f
@@ -142,11 +143,11 @@ object RingRenderer {
                 val e = pts[i + 1]
                 if (e <= s) continue
                 val overlapped = merged.any { m -> m.first < e && m.second > s }
-                drawGlassSegment(s, e, refMidnight, cx, cy, bandRadius, sw, if (overlapped) overlapPaints else normalPaints, canvas)
+                drawGlassSegment(s, e, timeZone, cx, cy, bandRadius, sw, if (overlapped) overlapPaints else normalPaints, canvas)
             }
 
             if (ev.drawStartDot) {
-                val a0 = angle12(ev.start, refMidnight)
+                val a0 = angle12(ev.start, timeZone)
                 val rad = Math.toRadians(a0.toDouble())
                 canvas.drawCircle(
                     cx + bandRadius * cos(rad).toFloat(),
@@ -162,7 +163,7 @@ object RingRenderer {
     private fun drawGlassSegment(
         s: Long,
         e: Long,
-        refMidnight: Long,
+        timeZone: TimeZone,
         cx: Float,
         cy: Float,
         bandRadius: Float,
@@ -170,10 +171,8 @@ object RingRenderer {
         paints: GlassPaints,
         canvas: Canvas,
     ) {
-        val a0 = angle12(s, refMidnight)
-        val sweep = ((e - s).toDouble() / 3_600_000.0 / 12.0 * 360.0)
-            .toFloat()
-            .coerceIn(0f, 360f)
+        val a0 = angle12(s, timeZone)
+        val sweep = sweepDegrees(s, e, timeZone)
         if (sweep <= 0f) return
         // 1) soft glow
         canvas.drawArc(cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius, a0, sweep, false, paints.glow)
@@ -184,20 +183,29 @@ object RingRenderer {
         canvas.drawArc(cx - r, cy - r, cx + r, cy + r, a0, sweep, false, paints.edge)
     }
 
-    private fun midnightOf(ts: Long): Long =
-        Calendar.getInstance().apply {
-            timeInMillis = ts
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+    /**
+     * 12-hour dial mapping using local wall-clock time (DST-safe):
+     * 00:00/12:00 at -90° (top), 03:00/15:00 at 0° (3 o'clock),
+     * so an event's arc lands exactly where the hour hand points.
+     */
+    internal fun angle12(time: Long, timeZone: TimeZone = TimeZone.getDefault()): Float {
+        val localMs = time + timeZone.getOffset(time)
+        val mod12Ms = Math.floorMod(localMs, WINDOW_MS)
+        return (mod12Ms.toDouble() / WINDOW_MS.toDouble() * 360.0 - 90.0).toFloat()
+    }
 
-    // 12-hour dial mapping: 00:00/12:00 at the top, 03:00/15:00 at 3 o'clock,
-    // so an event's arc lands exactly where the hour hand points.
-    private fun angle12(time: Long, refMidnight: Long): Float {
-        val raw = (time - refMidnight) / 3_600_000.0 % 12.0
-        val hours12 = if (raw < 0.0) raw + 12.0 else raw
-        return (hours12 / 12.0 * 360.0 - 90.0).toFloat()
+    internal fun sweepDegrees(
+        start: Long,
+        end: Long,
+        timeZone: TimeZone = TimeZone.getDefault(),
+    ): Float {
+        if (end <= start) return 0f
+        val localDeltaMs = (end + timeZone.getOffset(end)) - (start + timeZone.getOffset(start))
+        // If wall-clock time stepped backwards during a fall-back repeated hour,
+        // fall back to elapsed real duration so the arc stays positive.
+        val spanMs = if (localDeltaMs > 0L) localDeltaMs else (end - start)
+        return (spanMs.toDouble() / WINDOW_MS.toDouble() * 360.0)
+            .toFloat()
+            .coerceIn(0f, 360f)
     }
 }
