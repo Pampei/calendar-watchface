@@ -8,6 +8,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.Calendar
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -16,13 +17,18 @@ class RingRendererSmokeTest {
 
     @Test
     fun renderProducesExpectedSizeAndDrawsArcOnBand() {
-        val dayStart = 0L
+        val midnight = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
         val h = 3_600_000L
         val events = listOf(
-            TodayEvent("Morning", 2L * h, 4L * h, 0xFF42A5F5.toInt()),
+            TodayEvent("Morning", midnight + 2L * h, midnight + 4L * h, 0xFF42A5F5.toInt()),
         )
 
-        val bmp = RingRenderer.render(events, dayStart)
+        val bmp = RingRenderer.render(events, midnight, midnight + WINDOW_MS)
         assertEquals(RingRenderer.SIZE, bmp.width)
         assertEquals(RingRenderer.SIZE, bmp.height)
 

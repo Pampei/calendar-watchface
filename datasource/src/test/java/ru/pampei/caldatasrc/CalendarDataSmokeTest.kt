@@ -55,9 +55,10 @@ class CalendarDataSmokeTest {
         }
         ShadowContentResolver.registerProviderInternal(CalendarContract.AUTHORITY, sysProvider)
 
-        val day = CalendarData.loadToday(RuntimeEnvironment.getApplication())
-        assertEquals(1, day.events.size)
-        assertEquals("Smoke Meeting", day.events.first().title)
-        assertTrue(day.events.first().start == start)
+        val windowStart = cal.timeInMillis - 3_600_000L
+        val window = CalendarData.loadWindow(RuntimeEnvironment.getApplication(), windowStart)
+        assertEquals(1, window.events.size)
+        assertEquals("Smoke Meeting", window.events.first().title)
+        assertTrue(window.events.first().start == start)
     }
 }

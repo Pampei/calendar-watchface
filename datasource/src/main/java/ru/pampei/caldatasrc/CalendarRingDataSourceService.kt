@@ -11,6 +11,7 @@ import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Calendar
 
 class CalendarRingDataSourceService : SuspendingComplicationDataSourceService() {
 
@@ -23,11 +24,14 @@ class CalendarRingDataSourceService : SuspendingComplicationDataSourceService() 
         val appContext = applicationContext
         android.util.Log.d("CalData", "ring: update request")
         return try {
-            val day = withContext(Dispatchers.IO) { CalendarData.loadToday(appContext) }
-            val icon = Icon.createWithBitmap(RingRenderer.render(day.events, day.dayStart))
-            val count = day.events.size
+            val now = System.currentTimeMillis()
+            val window = withContext(Dispatchers.IO) { CalendarData.loadWindow(appContext, now) }
+            val icon = Icon.createWithBitmap(
+                RingRenderer.render(window.events, window.windowStart, window.windowEnd),
+            )
+            val count = window.events.size
             val description = PlainComplicationText.Builder(
-                text = if (count == 0) "Событий сегодня нет" else "$count событий сегодня",
+                text = if (count == 0) "Событий в ближайшие 12ч нет" else "$count событий в ближайшие 12ч",
             ).build()
             buildImageData(request.complicationType, icon, description)
         } catch (e: SecurityException) {
@@ -40,12 +44,18 @@ class CalendarRingDataSourceService : SuspendingComplicationDataSourceService() 
     override fun getPreviewData(type: ComplicationType): ComplicationData? {
         if (type != ComplicationType.PHOTO_IMAGE && type != ComplicationType.SMALL_IMAGE) return null
         val h = 3_600_000L
+        val base = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
         val sample = listOf(
-            TodayEvent("Пример", 9L * h, 10L * h + 30 * 60_000L, 0xFF42A5F5.toInt()),
-            TodayEvent("Пример", 11L * h + 30 * 60_000L, 12L * h + 30 * 60_000L, 0xFF66BB6A.toInt()),
-            TodayEvent("Пример", 15L * h, 17L * h, 0xFFEC407A.toInt()),
+            TodayEvent("Пример", base + 9L * h, base + 10L * h + 30 * 60_000L, 0xFF42A5F5.toInt()),
+            TodayEvent("Пример", base + 11L * h + 30 * 60_000L, base + 12L * h + 30 * 60_000L, 0xFF66BB6A.toInt()),
+            TodayEvent("Пример", base + 15L * h, base + 17L * h, 0xFFEC407A.toInt()),
         )
-        val icon = Icon.createWithBitmap(RingRenderer.render(sample, 0L))
+        val icon = Icon.createWithBitmap(RingRenderer.render(sample, base + 8L * h, base + 20L * h))
         val description = PlainComplicationText.Builder(text = "Кольцо календаря").build()
         return buildImageData(type, icon, description)
     }

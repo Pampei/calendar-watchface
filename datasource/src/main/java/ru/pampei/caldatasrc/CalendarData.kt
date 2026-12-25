@@ -7,11 +7,11 @@ import android.net.Uri
 import android.provider.CalendarContract
 import android.util.Log
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 const val DAY_MS = 86_400_000L
+const val WINDOW_MS = 12 * 3_600_000L
 
 data class TodayEvent(
     val title: String,
@@ -20,8 +20,9 @@ data class TodayEvent(
     val color: Int,
 )
 
-data class DayEvents(
-    val dayStart: Long,
+data class WindowEvents(
+    val windowStart: Long,
+    val windowEnd: Long,
     val events: List<TodayEvent>,
 )
 
@@ -29,15 +30,17 @@ object CalendarData {
 
     private data class DedupKey(val start: Long, val end: Long, val title: String)
 
-    fun loadToday(context: Context): DayEvents {
-        val c = Calendar.getInstance()
-        c.set(Calendar.HOUR_OF_DAY, 0)
-        c.set(Calendar.MINUTE, 0)
-        c.set(Calendar.SECOND, 0)
-        c.set(Calendar.MILLISECOND, 0)
-        val dayStart = c.timeInMillis
-        val dayEnd = dayStart + DAY_MS
-
+    /**
+     * Loads calendar events intersecting the sliding 12-hour window
+     * `[windowStart, windowEnd)` (default `[now, now + 12h)`).
+     * Returned events keep their original `start`/`end` timestamps so callers
+     * can display the real start time (NextEvent) or clip arcs (RingRenderer).
+     */
+    fun loadWindow(
+        context: Context,
+        windowStart: Long = System.currentTimeMillis(),
+        windowEnd: Long = windowStart + WINDOW_MS,
+    ): WindowEvents {
         val colors = readCalendarColors(context)
         val list = mutableListOf<TodayEvent>()
         val wcsCounts = mutableMapOf<DedupKey, Int>()
@@ -50,7 +53,7 @@ object CalendarData {
         // instances are pre-expanded (recurring events included).
         try {
             val uri = Uri.parse(
-                "content://com.google.android.wearable.provider.calendar/instances/when/$dayStart/$dayEnd"
+                "content://com.google.android.wearable.provider.calendar/instances/when/$windowStart/$windowEnd"
             )
             context.contentResolver.query(uri, WCS_PROJECTION, null, null, null)?.use { cursor ->
                 val iT = cursor.getColumnIndex("title")
@@ -63,7 +66,7 @@ object CalendarData {
                     if (iA >= 0 && cursor.getInt(iA) != 0) continue
                     val start = if (iB >= 0) cursor.getLong(iB) else 0L
                     val end = if (iE >= 0) cursor.getLong(iE) else 0L
-                    if (end <= start || start < dayStart || start >= dayEnd) continue
+                    if (end <= start || end <= windowStart || start >= windowEnd) continue
                     if (end - start >= DAY_MS) continue
                     val eventColor = if (iCol >= 0) cursor.getInt(iCol) else 0
                     val calId = if (iCal >= 0) cursor.getLong(iCal) else 0L
@@ -82,7 +85,7 @@ object CalendarData {
 
         // Secondary source: the system calendar provider (Samsung phone-watch channel,
         // local calendars). The watch's Samsung provider does not expand future events in
-        // its Instances view, so read the raw Events table and filter for today.
+        // its Instances view, so read the raw Events table and filter for the window.
         var sysCount = 0
         try {
             val selection =
@@ -92,8 +95,8 @@ object CalendarData {
                     " AND ${CalendarContract.Events.DTSTART} < ?"
             val selectionArgs = arrayOf(
                 CalendarContract.Events.STATUS_CANCELED.toString(),
-                dayStart.toString(),
-                dayEnd.toString(),
+                windowStart.toString(),
+                windowEnd.toString(),
             )
             context.contentResolver.query(
                 CalendarContract.Events.CONTENT_URI,
@@ -138,7 +141,7 @@ object CalendarData {
                         skippedRecurring++
                         continue
                     }
-                    if (start < dayStart || start >= dayEnd) continue
+                    if (end <= windowStart || start >= windowEnd) continue
                     if (end - start >= DAY_MS) continue
                     val title = cursor.getString(iT).orEmpty()
                     val key = DedupKey(start, end, title.trim())
@@ -162,10 +165,10 @@ object CalendarData {
 
         list.sortWith(compareBy<TodayEvent>({ it.start }, { it.end }, { it.title }))
 
-        val day = DayEvents(dayStart, list)
+        val window = WindowEvents(windowStart, windowEnd, list)
         Log.d(
             TAG,
-            "loadToday: events=${list.size} (wcs=$wcsCount system=$sysCount; skipped: allDay=$skippedAllDay recurring=$skippedRecurring)",
+            "loadWindow [${fmt(windowStart)}..${fmt(windowEnd)}): events=${list.size} (wcs=$wcsCount system=$sysCount; skipped: allDay=$skippedAllDay recurring=$skippedRecurring)",
         )
         if (Log.isLoggable(TAG, Log.VERBOSE)) {
             val names = readCalendarNames(context)
@@ -175,7 +178,7 @@ object CalendarData {
         list.take(8).forEach { e ->
             Log.d(TAG, "  event: ${fmt(e.start)}–${fmt(e.end)} '${e.title}' (color=${Integer.toHexString(e.color)})")
         }
-        return day
+        return window
     }
 
     internal fun findNextEvent(events: List<TodayEvent>, now: Long): TodayEvent? =
