@@ -16,4 +16,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "CalendarWatchFace"
 include(":watchface")
+include(":shared")
 include(":datasource")
+include(":companion")
