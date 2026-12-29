@@ -1,203 +1,216 @@
-# Calendar Clock — циферблат с календарём для Galaxy Watch
+# Calendar Clock — циферблат с календарём для Wear OS
 
-Классический стрелочный циферблат + **кольцо календаря в стиле «жидкого стекла»**:
-события сегодняшнего дня — секции по кругу циферблата (время события = угловое
-положение, пересечения событий — более плотное стекло). Под циферблатом — подпись
-ближайшего события, над центром — дата.
+[![Wear OS](https://img.shields.io/badge/Wear%20OS-5%2B%20(API%2034%2B)-4285F4?logo=wearos&logoColor=white)](https://developer.android.com/training/wearables)
+[![Watch Face Format](https://img.shields.io/badge/Watch%20Face%20Format-v2-0F9D58)](https://developer.android.com/training/wearables/wff)
+[![Kotlin](https://img.shields.io/badge/Kotlin-JVM%2017-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
+[![Unit Tests](https://img.shields.io/badge/Unit%20Tests-56%20passing-2EA043)](#тестирование)
 
-| На часах (Galaxy Watch 8 Classic, Wear OS 5) | Превью (900×900) |
-| --- | --- |
-| ![Скриншот с часов](docs/screenshot.png) | ![Превью](docs/preview.png) |
+Классический стрелочный циферблат на **Watch Face Format (WFF)** с кольцом встреч на ближайшие 12 часов в стиле **«Сапфировый градиент»** и приложением-компаньоном для мгновенной синхронизации всех календарей телефона (включая рабочие Exchange / EAS и Google).
+
+| На часах (Galaxy Watch 8 Classic) | Базовый рендер циферблата (`GenArt.java`, 900×900) |
+| :---: | :---: |
+| <img src="docs/screenshot.png" alt="Скриншот с часов Galaxy Watch 8 Classic" width="320" /> | <img src="docs/preview.png" alt="Рендер циферблата и стрелок 900x900" width="320" /> |
+
+## Содержание
+
+- [Возможности](#возможности)
+- [Архитектура](#архитектура)
+- [Синхронизация и энергопотребление](#синхронизация-и-энергопотребление)
+- [Быстрый старт](#быстрый-старт)
+- [Тестирование](#тестирование)
+- [Генерация графики](#генерация-графики)
+- [Решение проблем](#решение-проблем)
+- [Технические заметки](#технические-заметки)
+
+---
 
 ## Возможности
 
-- **Кольцо календаря** — события дня дугами 12-часового маппинга (00:00/12:00 —
-  вверху, время идёт по часовой); пересечения событий выражаются плотностью
-  стекла, а не пунктиром; белая точка — начало события.
-- **Стрелки «Stick»** — стержень с длинным вырезом, начинается от кольца-хаба
-  в центре; красная секундная стрелка.
-- **Ближайшее событие** — подпись «01:00 Test 2» под центром.
-- **Дата** — тем же Baskerville, что и цифры (битмап, т.к. рантайм WFF знает
-  только системные шрифты).
-- Ambient mode поддерживается (алфа-варианты для всех слоёв).
+- **Скользящее 12-часовое окно `[now, now + 12h)`** — дуги встреч всегда соответствуют положению часовой стрелки, без наложения утренних и вечерних событий (AM/PM) и с корректной обработкой перехода через полночь и смены часового пояса / DST.
+- **Кольцо в стиле «Сапфировый градиент»** (`RingRenderer`):
+  - Каждая встреча плавно затухает от яркого начала к спокойному хвосту.
+  - Чёткий ледяной радиальный торец в начале каждой встречи мгновенно отделяет стыкующиеся подряд события.
+  - Зоны пересечения (`≥ 2` встреч) рендерятся за один проход (без накопления альфы) и выделяются тёплой янтарно-золотистой внутренней кромкой.
+  - При отсутствии событий в ближайшие 12 часов возвращается `NoDataComplicationData` и кольцо очищается.
+- **Синхронизация всех календарей телефона** — companion-приложение на Android читает `CalendarContract.Instances` (Google, Samsung, Exchange/EAS и локальные календари) и за доли секунды пушит снапшот на часы по Wear OS Data Layer.
+- **Ближайшая встреча и дата** — подпись вида `17:30 test` (с поддержкой системного 12ч/24ч формата) и дата тем же шрифтом Baskerville, что и цифры циферблата.
+- **Стрелки «Stick» и Ambient Mode** — контурные стрелки от центрального хаба, красная секундная стрелка и отдельные энергосберегающие слои для Always-On Display.
 
-## Архитектура (3 APK + общий протокол)
+---
 
-С января 2026 установка циферблатов на Wear OS требует **Watch Face Format (WFF)** —
-декларативный XML, который рендерит платформа (`hasCode="false"`). Данные из
-календаря WFF-циферблат получить сам не может, поэтому данные идут через
-complications от отдельного приложения `datasource`, а для мгновенной синхронизации
-всех календарей телефона (включая рабочие EAS/Exchange) используется phone companion.
+## Архитектура
 
+С января 2026 года Wear OS требует декларативный **Watch Face Format** (`hasCode="false"`), в котором сам циферблат не может напрямую читать календарь. Поэтому проект разделён на четыре Gradle-модуля (три APK и общий модуль протокола):
+
+```mermaid
+flowchart LR
+    subgraph Phone["Телефон (Android)"]
+        CalDB[("CalendarContract<br/>(Google, EAS, Samsung)")]
+        Comp["companion APK<br/>CalendarSyncWorker<br/>WearDataPusher"]
+        CalDB -->|"ContentUriTrigger<br/>+ 30 мин fallback"| Comp
+    end
+
+    subgraph Watch["Часы (Wear OS)"]
+        DS["datasource APK<br/>CompanionSyncListenerService<br/>CompanionStore (TTL 24ч)"]
+        LocalCal[("Автономный fallback:<br/>WCS + Android Calendar")]
+        Comps["Complications:<br/>Ring (SMALL_IMAGE)<br/>NextEvent (SHORT_TEXT)<br/>Date (SMALL_IMAGE)"]
+        WF["watchface APK<br/>WFF XML + PNG<br/>(hasCode=false)"]
+
+        DS --> Comps
+        LocalCal -.->|"если нет свежего кэша"| Comps
+        Comps --> WF
+    end
+
+    Comp -->|"Wear OS Data Layer<br/>/calendar/events (CALS)"| DS
+    DS -.->|"Запрос синка<br/>/calendar/sync/request"| Comp
 ```
-CalendarWatchFace/
-├── watchface/   WFF-циферблат (res/raw/watchface.xml + PNG), без кода
-├── shared/      общий Kotlin-модуль: протокол и бинарный кодек снапшотов
-├── datasource/  standalone Wear-приложение (applicationId: ru.pampei.caldatasrc):
-│                ├── CompanionSyncListenerService   — приём событий по Data Layer
-│                ├── CalendarRingDataSourceService  (SMALL_IMAGE) — кольцо событий
-│                ├── NextEventDataSourceService     (SHORT_TEXT)  — «14:30 Встреча»
-│                └── DateImageDataSourceService     (SMALL_IMAGE) — дата
-├── companion/   APK для телефона (applicationId: ru.pampei.caldatasrc):
-│                ├── PhoneCalendarReader            — чтение CalendarContract.Instances (36 ч)
-│                ├── CalendarSyncWorker             — ContentUriTrigger + фоновая подстраховка
-│                └── WearDataPusher                 — отправка на часы через DataClient
-└── tools/       GenArt.java — генерация PNG (циферблат, стрелки, превью)
-```
 
-Кольцо передаётся как **SMALL_IMAGE**, а не PHOTO_IMAGE: системный
-`WearServices` в старых/эмуляторных сборках отклоняет PHOTO_IMAGE
-(`[PackageChecker] Unexpected complication data type`), а SMALL_IMAGE
-поддерживается везде. Сервис понимает оба типа; в манифесте прописан один
-тип (старый PackageChecker не разбирает список через пробел).
+### Модули репозитория
 
-- Циферблат ссылается на провайдеров через `DefaultProviderPolicy
-  primaryProvider="ru.pampei.caldatasrc/ru.pampei.caldatasrc.…"`,
-  поэтому после установки приложения данные подхватываются автоматически.
-  Если авто-привязка не сработала — вручную: циферблат → настройка
-  → «Кольцо календаря» / «Ближайшее событие».
+| Модуль | Артефакт | `applicationId` | `minSdk` / `targetSdk` | Назначение |
+| --- | --- | --- | --- | --- |
+| `:watchface` | `watchface-debug.apk` | `ru.pampei.calendarface` | 34 / 34 | Декларативный WFF-циферблат (`res/raw/watchface.xml` + 2x PNG) |
+| `:datasource` | `datasource-debug.apk` | `ru.pampei.caldatasrc` | 30 / 35 | Поставщики complications для часов, рендер кольца (`RingRenderer`) и даты (`DateRenderer`), приём данных от телефона |
+| `:companion` | `companion-debug.apk` | `ru.pampei.caldatasrc` | 26 / 35 | Приложение на телефон: выбор календарей, чтение событий на 36 ч вперёд и отправка на часы |
+| `:shared` | JAR-библиотека | — | JVM 17 | Общий протокол путей/capabilities (`CompanionProtocol`) и компактный бинарный кодек снапшотов (`SnapshotCodec`, magic `"CALS"`) |
+| `tools/` | `GenArt.java` | — | JDK 17 | Генератор PNG-графики циферблата, стрелок и превью |
+| `scripts/` | `emu-test.sh` | — | Bash / ADB | Автоматизация запуска, заливки тестовых сценариев и снятия скриншотов на Wear OS эмуляторе |
 
-## Сборка
+> **Важно для Wear OS Data Layer:** модули `:datasource` (часы) и `:companion` (телефон) намеренно используют **одинаковый `applicationId`** (`ru.pampei.caldatasrc`) и должны быть подписаны **одним и тем же ключом** (при локальной сборке обе сборки подписываются общим `~/.android/debug.keystore`). Иначе Google Play Services не доставит `DataItem` между устройствами.
 
-Требуется: JDK 17, Android SDK (platform 34 и 35, build-tools 35).
-`local.properties` с `sdk.dir` (создаётся под вашу машину), gradle wrapper в комплекте.
+---
+
+## Синхронизация и энергопотребление
+
+- **Событийная модель (без постоянного опроса):** `CalendarSyncScheduler` регистрирует `WorkManager` с `ContentUriTrigger` на `CalendarContract.CONTENT_URI`. Пока календарь на телефоне не меняется, код не выполняется и не держит wakelock.
+- **Фоновая подстраховка:** периодическая задача `WorkManager` раз в 30 минут (с начальной задержкой 30 минут) страхует доставку при временной потере Bluetooth и сдвиге окна, а `BootReceiver` восстанавливает триггеры после перезагрузки телефона.
+- **Автономность часов:** каждый снапшот покрывает **36 часов** вперёд и хранится атомарно в `companion_snapshot.bin` с TTL 24 часа. Если телефон недоступен дольше суток или companion не установлен, `:datasource` автоматически возвращается к чтению Wearable Calendar Service (WCS) и системного календаря часов.
+- **Обновление циферблата:** после приёма снапшота `CompanionSyncListenerService` немедленно дёргает `ComplicationDataSourceUpdateRequester`; плановые обновления кольца и подписи идут раз в 5 минут, даты — раз в час плюс будильник в полночь.
+
+---
+
+## Быстрый старт
+
+### Требования
+
+- **JDK 17**
+- **Android SDK** (platforms `34` и `35`, `build-tools` `35`, `platform-tools` / `adb`)
+- Файл `local.properties` в корне проекта с путём к SDK:
+  ```properties
+  sdk.dir=/Users/<user>/Library/Android/sdk
+  ```
+
+### Сборка
 
 ```bash
 ./gradlew assembleDebug
 ```
 
-Результат:
+Будут собраны три APK:
 
 - `watchface/build/outputs/apk/debug/watchface-debug.apk` — на часы
 - `datasource/build/outputs/apk/debug/datasource-debug.apk` — на часы
-- `companion/build/outputs/apk/debug/companion-debug.apk` — на телефон (одинаковые `applicationId` и ключ подписи с `datasource`, что требуется для Wear OS Data Layer)
+- `companion/build/outputs/apk/debug/companion-debug.apk` — на телефон
 
-## Установка на часы и телефон
+### Установка
 
-1. Включить USB-отладку на часах (Настройки → Для разработчиков) и подключить
-   к Mac, либо скопировать оба APK на часы и открыть файл-менеджером.
-2. Установить два APK на часы:
+1. **На часы** (включите отладку по ADB / Wi-Fi в меню «Для разработчиков»):
    ```bash
-   adb -s <serial-часов> install watchface/build/outputs/apk/debug/watchface-debug.apk
-   adb -s <serial-часов> install datasource/build/outputs/apk/debug/datasource-debug.apk
+   adb -s <watch-serial> install -r watchface/build/outputs/apk/debug/watchface-debug.apk
+   adb -s <watch-serial> install -r datasource/build/outputs/apk/debug/datasource-debug.apk
    ```
-3. Установить companion-APK на телефон (по ADB или скопировав файл на телефон):
+2. **На телефон:**
    ```bash
-   adb -s <serial-телефона> install companion/build/outputs/apk/debug/companion-debug.apk
+   adb -s <phone-serial> install -r companion/build/outputs/apk/debug/companion-debug.apk
    ```
-4. На телефоне открыть **«Календарь для часов»**, выдать доступ к календарю, при
-   необходимости выбрать нужные календари и нажать «Синхронизировать сейчас».
-5. На часах выбрать циферблат **«Calendar Clock»** в пикере циферблатов (если
-   companion не установлен, `datasource` продолжит автономно читать WCS и
-   системный календарь часов).
+3. Откройте на телефоне **«Календарь для часов»**, выдайте разрешение на чтение календаря, отметьте нужные календари и нажмите **«Синхронизировать сейчас»**.
+4. На часах выберите циферблат **«Calendar Clock»**. Провайдеры complications привязываются автоматически через `DefaultProviderPolicy` (при необходимости их можно выбрать вручную в настройках циферблата).
 
-> После `adb install -r` watchface-APK рекомендуется НЕ force-stop'ить
-> `com.samsung.wear.watchface.runtime`: при неудачном совпадении модуль пикера
-> Samsung может застрять в состоянии «уже переключаю» и перестать поднимать
-> рантайм (симптом — дефолтный «большой часы» вместо лица). Лечение —
-> перезагрузка часов.
+> **Предупреждение для Galaxy Watch:** после `adb install -r` циферблата **не выполняйте** `adb shell am force-stop com.samsung.wear.watchface.runtime`. Пикер Samsung может зависнуть в состоянии переключения и откатиться к системным «большим часам» (лечится только перезагрузкой часов).
 
-## Источники данных (как это устроено на Galaxy Watch)
+---
 
-На часах **три разных хранилища** календаря:
+## Тестирование
 
-1. **WCS — `com.google.android.wearable.provider.calendar`** (провайдер приложения
-   `com.google.android.wearable.app`, «Wearable Calendar Service»). Туда синкается
-   Google-аккаунт, его читает Google Календарь на часах. **Главный источник** для
-   `loadToday`. URI: `instances/when/<beginMs>/<endMs>` (колонки: `title, begin,
-   end, eventColor, allDay, calendar_id`, инстансы уже развёрнуты — recurring
-   работает). Провайдер read-only, без проверки разрешений/подписи — читаем
-   напрямую.
-2. **Системный `com.android.calendar`** (Samsung-priv-app
-   `SamsungCalendarProviderWatch`). Наполняется каналом телефон→часы
-   (mobileservice) и локальными вставками. Второй источник; Samsung-провайдер
-   **не разворачивает будущие события** в `Instances`-виде, поэтому читаем таблицу
-   `Events` напрямую и фильтруем по дню.
-3. **Хранилище приложения «Календарь» Samsung** (`com.samsung.android.calendar.watch`,
-   `WatchCalendarProvider`). Там живут EAS/Samsung-календари, прилетевшие с
-   телефона. **Закрыто проверкой подписи** (только `com.samsung.android.wearable.sysui`,
-   `com.android.providers.calendar` и Samsung-подписанные циферблаты) — стороннему
-   приложению недоступно. Поэтому рабочие (EAS) события нужно продублировать в
-   Google-календарь, чтобы они пришли в WCS.
+### Юнит-тесты (JVM + Robolectric)
 
-События из обоих читаемых источников мержатся, дедупликация по паре (start, end).
-Кольцо в стиле «жидкого стекла» (`RingRenderer.drawGlassSegment`, три прохода):
-широкое мягкое свечение, полупрозрачное тело с радиальным градиентом
-(прозрачный светлый внутренний край → глубокий внешний) и тонкая светлая
-кромка по внешнему радиусу. Пересечения событий выражаются не пунктиром, а
-плотностью: обычные события полупрозрачнее (alpha ×0.55), на пересечениях —
-полная плотность. Точка в начале события — белая. `eventColor` (или
-fallback-палитра по `calendar_id`) сохраняется в модели и пишется в лог, но в
-рендере не используется.
+Запуск полного набора (56 тестов):
 
-Дата — это не системный DAY_AND_DATE, а изображение из
-`DateImageDataSourceService` (SMALL_IMAGE, `DateRenderer`): рантайм WFF
-разрешает в `Font family` только имена системных шрифтов
-(`Typeface.create(name)`), на часах Baskerville нет, поэтому дата рендерится
-битмапом тем же Baskerville, что и цифры циферблата (TTF лежит в
-`datasource/src/main/assets/baskerville.ttf`).
+```bash
+./gradlew :shared:test :datasource:testDebugUnitTest :companion:testDebugUnitTest
+```
 
-## Ограничения
+| Модуль | Тестов | Покрытие |
+| --- | :---: | --- |
+| `:shared` | 5 | Бинарная сериализация/десериализация `SnapshotCodec`, проверка magic/version, обрезка и edge-cases |
+| `:datasource` | 36 | Скользящее 12ч окно, DST (переход на летнее/зимнее время), дедупликация и изоляция ошибок WCS, рендер «Сапфирового градиента» и янтарной кромки, `NoDataComplicationData`, кэш `CompanionStore`, обновление в полночь и 12ч/24ч формат |
+| `:companion` | 15 | Чтение и фильтрация календарей (`PhoneCalendarReader`), упаковка/отправка через Data Layer (`WearDataPusher`), планировщик `WorkManager` (`CalendarSyncScheduler`) |
 
-- Период обновления: кольцо и подпись события — раз в 5 мин, дата — раз в час
-  (ограничение системных complications).
-- Узкое место свежести — Google-синка на часах (обычно ~раз в сутки).
-- Вседневные события (без времени) на кольце не показываются.
-- Если событие длиннее 12 часов, дуга обрезается границами скользящего 12-часового окна.
-- При отсутствии событий в ближайшие 12 часов сервис возвращает `NoDataComplicationData`, и кольцо очищается (проверено на Wear OS эмуляторе `wear_wff`).
+### Проверка на эмуляторе Wear OS
 
-## Генерация artwork
+В `scripts/emu-test.sh` автоматизирована работа с AVD (по умолчанию `wear_wff`, переопределяется переменной `WEAR_AVD`):
 
-PNG (циферблат, стрелки, превью) генерирует `tools/GenArt.java` (Java AWT,
-нужен системный шрифт Baskerville):
+```bash
+./scripts/emu-test.sh start              # запуск эмулятора (добавьте --gui для окна)
+./scripts/emu-test.sh install            # сборка, установка watchface + datasource и выдача READ_CALENDAR
+./scripts/emu-test.sh seed overlaps      # сценарии: ampm | overlaps | midnight | empty
+./scripts/emu-test.sh capture out.png    # пробуждение экрана, скриншот и логи CalData
+./scripts/emu-test.sh stop               # остановка эмулятора
+```
+
+---
+
+## Генерация графики
+
+Исходники графики (циферблат, контурные стрелки, превью) генерируются скриптом `tools/GenArt.java` (Java AWT, требуется установленный в системе шрифт **Baskerville**):
 
 ```bash
 javac tools/GenArt.java && java -cp tools GenArt watchface/src/main/res/drawable-nodpi
 ```
 
-При изменении дизайна стрелок нужно сохранить скалярную геометрию: pivot стрелок
-в `watchface.xml` должен совпадать с точкой поворота в PNG (`pivotY = y_pivot / height`).
+Базовые размеры 2x-ассетов (от логической сетки WFF `450×450`):
 
-Размеры PNG (2x от design 450×450): dial 900×900, hour_hand 28×236
-(бокс 14×118, x=218 y=128), minute_hand 24×444 (бокс 12×222, x=219 y=27),
-second_hand 24×484 (бокс 12×242, x=219 y=17). Кольцо-хаб в центре — часть dial.png
-(белый ring, stroke 10, r=19 в 900px).
+- `dial.png` — `900×900` (включает центральное кольцо-хаб, риски и цифры Baskerville)
+- `hour_hand.png` — `28×236` (`watchface.xml`: `14×118`, `x=218`, `y=128`)
+- `minute_hand.png` — `24×444` (`watchface.xml`: `12×222`, `x=219`, `y=27`)
+- `second_hand.png` — `24×484` (`watchface.xml`: `12×242`, `x=219`, `y=17`)
 
-Цифры циферблата — обычный Baskerville (font 88 в 900px-пространстве, `#E8EAED`),
-рисуются напрямую `drawString`. Часовые риски — короткие палочки
-(r 443→390, stroke 8 в 900px), минутные — 444→428, stroke 5.
+При изменении геометрии стрелок обязательно сохраняйте соответствие `pivotY = y_pivot / height` и **чётные целочисленные** ширины, чтобы `x + width / 2 == 225` без дробей.
 
-Подсказка по AWT: вертикальное центрирование глифа — `y + (ascent - descent)/2`
-(не `y - ...`), иначе цифры уезжают вверх с growing-эффектом на боковых
-часовых позициях.
+---
 
-## Особенности, найденные при отладке на эмуляторе
+## Решение проблем
 
-- **PHOTO_IMAGE отклоняется** старым системным `WearServices` (AOSP-образ
-  эмулятора): `[PackageChecker] Unexpected complication data type
-  PHOTO_IMAGE` → провайдер не назначается (`provider=null`). Поэтому кольцо
-  идёт как `SMALL_IMAGE` (см. выше). На актуальных Wear OS 5 PHOTO_IMAGE
-  поддерживается — сервис понимает оба типа.
-- **`SUPPORTED_TYPES` в манифесте — один тип.** Тот же PackageChecker не
-  разбирает список через пробел: `"SMALL_IMAGE PHOTO_IMAGE"` воспринимается
-  как одно неизвестное имя и отклоняется целиком.
-- Внутренние id слотов в логах (`watchFaceSlotId=11/12/13`) нумеруются
-  **порядком появления слотов в документе**, а не атрибутом `slotId`.
-- **Целочисленные атрибуты в `watchface.xml` обязаны быть целыми.**
-  Рантайм (DeclarativeWatchFaceRuntimePrebuilt, декомпиляция: `x3.a.c()`)
-  парсит `x`/`y`/`width`/`height` через `Integer.parseInt`, и при
-  `NumberFormatException` **тихо возвращает дефолт 0**. `x="220.5"` → `x=0`:
-  точка поворота стрелки смещается с центра на левый край экрана — минутная
-  (x=220.5) «исчезала», секундная (x=223.5) рисовалась хордой, смещённой
-  ~70px от центра при верном угле. Правило: только целые, ширины — чётные,
-  чтобы `x + width/2 == 225` точно.
-- **`BoundingOval`/`BoundingBox` в `ComplicationSlot` = его tap-цель.**
-  Слот с bounding-формой кликабелен: тап по нему рисует системную
-  ripple-анимацию (круг от точки нажатия) и вызывает tap-действие
-  (`DWF:Launch ... there is no intent to launch`), даже без `<Launch>` в XML
-  — рантайм по умолчанию регистрирует на каждый слот «complication tap»
-  (ждёт `TAP_ACTION` в данных провайдера). Чтобы слот НЕ был кликабелен —
-  не декларировать `BoundingOval`/`BoundingBox` (позиционирование картинки/
-  текста задаётся явно через внутренний `PartImage`/`PartText`, рендер от
-  этого не меняется). Проверено на Galaxy Watch 8 (Wear OS 5): без
-  bounding ripple исчезает полностью.
+| Симптом | Причина и решение |
+| --- | --- |
+| Рабочие встречи (Exchange / EAS) не видны на часах | Установите `companion-debug.apk` на телефон, выдайте доступ к календарю и убедитесь, что рабочий календарь отмечен в списке. Проверьте, что `datasource` и `companion` собраны и подписаны на одной машине (один `debug.keystore`). |
+| Кольцо не обновилось сразу после установки `datasource` | Подождите до 5 минут, либо нажмите «Синхронизировать сейчас» в приложении на телефоне, либо отправьте broadcast вручную: `adb shell am broadcast -a ru.pampei.caldatasrc.ACTION_REFRESH -n ru.pampei.caldatasrc/.ComplicationRefreshReceiver`. |
+| Авто-привязка complications не сработала | На часах удерживайте циферблат → «Настроить» → вручную назначьте слоты «Кольцо календаря», «Ближайшее событие» и «Дата». |
+| Встречи на весь день не отображаются | Ожидаемое поведение: события `allDay = 1` намеренно исключаются из часового кольца, чтобы не закрашивать все 12 часов. |
+| После переустановки `watchface` отображаются дефолтные часы Samsung | Не используйте `force-stop` для `com.samsung.wear.watchface.runtime`; перезагрузите часы и заново выберите «Calendar Clock». |
+
+---
+
+## Технические заметки
+
+<details>
+<summary><strong>Три хранилища календаря на Galaxy Watch (почему нужен Companion APK)</strong></summary>
+
+1. **WCS (`com.google.android.wearable.provider.calendar`)** — провайдер Wearable Calendar Service. Хранит синхронизированный Google-календарь (`instances/when/<beginMs>/<endMs>`, recurring-события уже развёрнуты, read-only, доступен без спец-подписи). Используется как первый автономный fallback, но обновляется нерегулярно и не содержит EAS-календарей.
+2. **Системный `com.android.calendar` (`SamsungCalendarProviderWatch`)** — локальные события и часть синхронизации Samsung. Не разворачивает будущие события в `Instances`, поэтому `:datasource` читает таблицу `Events` напрямую как второй fallback.
+3. **Хранилище «Календарь» Samsung (`WatchCalendarProvider`)** — хранит рабочие EAS/Samsung-календари на часах, но **закрыто проверкой системной подписи** и недоступно сторонним приложениям. Именно эту проблему решает `:companion` на телефоне, передавая развёрнутые инстансы напрямую по Wear OS Data Layer.
+
+</details>
+
+<details>
+<summary><strong>Ограничения и особенности Watch Face Format (WFF)</strong></summary>
+
+- **Кольцо и дата передаются как `SMALL_IMAGE`, а не `PHOTO_IMAGE`:** системный `WearServices` в AOSP-образах эмулятора отклоняет `PHOTO_IMAGE` (`[PackageChecker] Unexpected complication data type`). `SMALL_IMAGE` работает на всех версиях Wear OS.
+- **Один тип в `SUPPORTED_TYPES` манифеста:** старый `PackageChecker` не парсит список через пробел (`"SMALL_IMAGE PHOTO_IMAGE"` воспринимается как один неизвестный тип).
+- **Шрифт даты через битмап (`DateRenderer`):** рантайм WFF в `<Font family="..."/>` допускает только системные шрифты, поэтому для сохранения Baskerville дата рендерится в `SMALL_IMAGE` из `datasource/src/main/assets/baskerville.ttf`.
+- **Строго целочисленные координаты в `watchface.xml`:** рантайм `DeclarativeWatchFaceRuntimePrebuilt` парсит `x`/`y`/`width`/`height` через `Integer.parseInt` и при дробном значении (например `220.5`) молча подставляет `0`, сдвигая ось вращения стрелки к краю экрана.
+- **Отключение ripple при тапе:** наличие `BoundingOval` / `BoundingBox` в `ComplicationSlot` делает слот кликабельным (системный ripple и попытка `TAP_ACTION`). Отказ от bounding-элементов при явном позиционировании `PartImage`/`PartText` полностью убирает ripple.
+- **Внутренние `watchFaceSlotId` в логах** нумеруются порядком следования слотов в XML, а не значением атрибута `slotId`.
+- **Подсказка по Java AWT (`GenArt.java`):** вертикальное центрирование глифов выполняется формулой `y + (ascent - descent) / 2`, иначе цифры на боковых часовых позициях смещаются вверх.
+
+</details>
