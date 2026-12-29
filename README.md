@@ -144,8 +144,8 @@ javac tools/GenArt.java && java -cp tools GenArt watchface/src/main/res/drawable
 в `watchface.xml` должен совпадать с точкой поворота в PNG (`pivotY = y_pivot / height`).
 
 Размеры PNG (2x от design 450×450): dial 900×900, hour_hand 28×236
-(бокс 14×118, x=218 y=128), minute_hand 22×444 (бокс 12×222, x=219),
-second_hand 8×476 (бокс 4×238, x=223). Кольцо-хаб в центре — часть dial.png
+(бокс 14×118, x=218 y=128), minute_hand 24×444 (бокс 12×222, x=219 y=27),
+second_hand 24×484 (бокс 12×242, x=219 y=17). Кольцо-хаб в центре — часть dial.png
 (белый ring, stroke 10, r=19 в 900px).
 
 Цифры циферблата — обычный Baskerville (font 88 в 900px-пространстве, `#E8EAED`),

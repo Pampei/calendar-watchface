@@ -121,25 +121,25 @@ public class GenArt {
         return img;
     }
 
-    // hand box: 22 x 444, pivot (11, 396)  [design 12 x 222, x=219 w=12]
+    // hand box: 24 x 444, pivot (12, 396)  [design 12 x 222, x=219 y=27 w=12]
     static BufferedImage minuteHand() {
-        BufferedImage img = rgba(22, 444);
+        BufferedImage img = rgba(24, 444);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xF2F4F8));
-        g.fill(breguet(11, 396, 24, 8, 40, 9, 5, 50));
+        g.fill(breguet(12, 396, 24, 8, 40, 9, 5, 50));
         g.dispose();
         return img;
     }
 
-    // hand box: 8 x 476, pivot (4, 408)  [design 4 x 238, x=223 w=4]
+    // hand box: 24 x 484, pivot (12, 416)  [design 12 x 242, x=219 y=17 w=12]
     static BufferedImage secondHand() {
-        BufferedImage img = rgba(8, 476);
+        BufferedImage img = rgba(24, 484);
         Graphics2D g = g2d(img);
         g.setColor(new Color(0xFF6D5A));
         g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.drawLine(4, 444, 4, 8);
-        g.fillOval(4 - 10, 432 - 10, 20, 20);   // counterweight
-        g.fillOval(4 - 10, 4 - 10, 20, 20);     // tip marker (now pointer on the band)
+        g.drawLine(12, 454, 12, 12);
+        g.fillOval(12 - 7, 454 - 7, 14, 14);   // counterweight (clears the hub ring)
+        g.fillOval(12 - 6, 12 - 6, 12, 12);    // tip marker (now pointer on the band)
         g.dispose();
         return img;
     }
@@ -147,9 +147,9 @@ public class GenArt {
     // angleDeg: clock-face angle, clockwise from 12 o'clock
     static void drawRotated(Graphics2D g, BufferedImage hand, int handW, int handH, int pivotY, double angleDeg) {
         g.translate(C, C);
-        g.rotate(Math.toRadians(-angleDeg));
-        g.drawImage(hand, handW / -2, -pivotY, handW, handH, null);
         g.rotate(Math.toRadians(angleDeg));
+        g.drawImage(hand, handW / -2, -pivotY, handW, handH, null);
+        g.rotate(Math.toRadians(-angleDeg));
         g.translate(-C, -C);
     }
 
@@ -228,15 +228,13 @@ public class GenArt {
         BufferedImage mh = minuteHand();
         BufferedImage sh = secondHand();
         // 10:08:32
-        drawRotated(g, hh, 28, 236, 194, (10 + 8.0 / 60.0) / 12.0 * 360.0);
-        drawRotated(g, mh, 22, 444, 396, (8 + 32.0 / 60.0) / 60.0 * 360.0);
-        drawRotated(g, sh, 8, 476, 408, 32.0 / 60.0 * 360.0);
+        drawRotated(g, hh, hh.getWidth(), hh.getHeight(), 194, (10 + 8.0 / 60.0) / 12.0 * 360.0);
+        drawRotated(g, mh, mh.getWidth(), mh.getHeight(), 396, (8 + 32.0 / 60.0) / 60.0 * 360.0);
+        drawRotated(g, sh, sh.getWidth(), sh.getHeight(), 416, 32.0 / 60.0 * 360.0);
 
-        // center cap
-        g.setColor(new Color(0xF2F4F8));
-        g.fillOval(C - 24, C - 24, 48, 48);
+        // center dot (matches watchface.xml 6x6 dot at 2x; hollow ring hub lives on dial)
         g.setColor(new Color(0xFF6D5A));
-        g.fillOval(C - 12, C - 12, 24, 24);
+        g.fillOval(C - 6, C - 6, 12, 12);
         g.dispose();
         return img;
     }
