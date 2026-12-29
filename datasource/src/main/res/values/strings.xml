@@ -9,4 +9,9 @@
     <string name="granted">Доступ к календарю: дан</string>
     <string name="denied">Доступ к календарю: не дан. Нажмите кнопку ниже, чтобы циферблат мог показывать события.</string>
     <string name="note">Календарь читается с аккаунта, синхронизированного с часами.</string>
+    <string name="companion_status_synced">Телефон: %1$d событий (%2$s)</string>
+    <string name="companion_status_empty">Телефон: нет данных (режим часов)</string>
+    <string name="companion_sync_button">Обновить с телефона</string>
+    <string name="companion_sync_requested">Запрос отправлен на телефон</string>
+    <string name="companion_sync_no_phone">Телефон не подключён</string>
 </resources>

@@ -57,6 +57,33 @@ object CalendarData {
         windowStart: Long = System.currentTimeMillis(),
         windowEnd: Long = windowEndFor(windowStart),
     ): WindowEvents {
+        val companionSnapshot = CompanionStore.loadForWindow(
+            context = context,
+            windowStart = windowStart,
+            now = windowStart,
+        )
+        if (companionSnapshot != null) {
+            val companionEvents = companionSnapshot.events
+                .asSequence()
+                .filter {
+                    it.end > it.start &&
+                        it.end > windowStart &&
+                        it.start < windowEnd &&
+                        it.end - it.start < DAY_MS
+                }
+                .map { TodayEvent(it.title, it.start, it.end, it.color) }
+                .sortedWith(compareBy<TodayEvent>({ it.start }, { it.end }, { it.title }))
+                .toList()
+            Log.d(
+                TAG,
+                "loadWindow [${fmt(windowStart)}..${fmt(windowEnd)}): events=${companionEvents.size} (source=companion syncedAt=${fmt(companionSnapshot.syncedAt)})",
+            )
+            companionEvents.take(8).forEach { e ->
+                Log.d(TAG, "  event: ${fmt(e.start)}–${fmt(e.end)} '${e.title}' (color=${Integer.toHexString(e.color)})")
+            }
+            return WindowEvents(windowStart, windowEnd, companionEvents)
+        }
+
         val colors = readCalendarColors(context)
         val list = mutableListOf<TodayEvent>()
         val wcsCounts = mutableMapOf<DedupKey, Int>()

@@ -21,20 +21,27 @@
   только системные шрифты).
 - Ambient mode поддерживается (алфа-варианты для всех слоёв).
 
-## Архитектура (2 APK)
+## Архитектура (3 APK + общий протокол)
 
 С января 2026 установка циферблатов на Wear OS требует **Watch Face Format (WFF)** —
 декларативный XML, который рендерит платформа (`hasCode="false"`). Данные из
 календаря WFF-циферблат получить сам не может, поэтому данные идут через
-complications от отдельного приложения.
+complications от отдельного приложения `datasource`, а для мгновенной синхронизации
+всех календарей телефона (включая рабочие EAS/Exchange) используется phone companion.
 
 ```
 CalendarWatchFace/
 ├── watchface/   WFF-циферблат (res/raw/watchface.xml + PNG), без кода
-├── datasource/  standalone Wear-приложение:
+├── shared/      общий Kotlin-модуль: протокол и бинарный кодек снапшотов
+├── datasource/  standalone Wear-приложение (applicationId: ru.pampei.caldatasrc):
+│                ├── CompanionSyncListenerService   — приём событий по Data Layer
 │                ├── CalendarRingDataSourceService  (SMALL_IMAGE) — кольцо событий
 │                ├── NextEventDataSourceService     (SHORT_TEXT)  — «14:30 Встреча»
 │                └── DateImageDataSourceService     (SMALL_IMAGE) — дата
+├── companion/   APK для телефона (applicationId: ru.pampei.caldatasrc):
+│                ├── PhoneCalendarReader            — чтение CalendarContract.Instances (36 ч)
+│                ├── CalendarSyncWorker             — ContentUriTrigger + фоновая подстраховка
+│                └── WearDataPusher                 — отправка на часы через DataClient
 └── tools/       GenArt.java — генерация PNG (циферблат, стрелки, превью)
 ```
 
@@ -61,20 +68,28 @@ CalendarWatchFace/
 
 Результат:
 
-- `watchface/build/outputs/apk/debug/watchface-debug.apk`
-- `datasource/build/outputs/apk/debug/datasource-debug.apk`
+- `watchface/build/outputs/apk/debug/watchface-debug.apk` — на часы
+- `datasource/build/outputs/apk/debug/datasource-debug.apk` — на часы
+- `companion/build/outputs/apk/debug/companion-debug.apk` — на телефон (одинаковые `applicationId` и ключ подписи с `datasource`, что требуется для Wear OS Data Layer)
 
-## Установка на часы
+## Установка на часы и телефон
 
 1. Включить USB-отладку на часах (Настройки → Для разработчиков) и подключить
    к Mac, либо скопировать оба APK на часы и открыть файл-менеджером.
-2. Установить оба APK:
+2. Установить два APK на часы:
    ```bash
    adb -s <serial-часов> install watchface/build/outputs/apk/debug/watchface-debug.apk
    adb -s <serial-часов> install datasource/build/outputs/apk/debug/datasource-debug.apk
    ```
-3. Открыть приложение **«Календарь: данные»** и нажать «Дать доступ к календарю».
-4. Выбрать циферблат **«Calendar Clock»** в пикере циферблатов.
+3. Установить companion-APK на телефон (по ADB или скопировав файл на телефон):
+   ```bash
+   adb -s <serial-телефона> install companion/build/outputs/apk/debug/companion-debug.apk
+   ```
+4. На телефоне открыть **«Календарь для часов»**, выдать доступ к календарю, при
+   необходимости выбрать нужные календари и нажать «Синхронизировать сейчас».
+5. На часах выбрать циферблат **«Calendar Clock»** в пикере циферблатов (если
+   companion не установлен, `datasource` продолжит автономно читать WCS и
+   системный календарь часов).
 
 > После `adb install -r` watchface-APK рекомендуется НЕ force-stop'ить
 > `com.samsung.wear.watchface.runtime`: при неудачном совпадении модуль пикера

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Календарь для часов</string>
+    <string name="subtitle">Синхронизация календарей телефона с Wear OS</string>
+    <string name="section_watch">Подключение к часам</string>
+    <string name="watch_checking">Проверка подключения…</string>
+    <string name="watch_connected_ready">Подключено: %1$s (приложение на часах готово)</string>
+    <string name="watch_connected_no_app">Подключено: %1$s (приложение на часах не обнаружено)</string>
+    <string name="watch_disconnected">Часы не подключены</string>
+    <string name="watch_error">Ошибка проверки часов: %1$s</string>
+    <string name="section_permission">Доступ к календарю</string>
+    <string name="permission_needed">Разрешите чтение календаря, чтобы передавать события на часы.</string>
+    <string name="permission_grant_button">Разрешить доступ к календарю</string>
+    <string name="section_sync">Синхронизация</string>
+    <string name="sync_never">Синхронизация ещё не выполнялась</string>
+    <string name="sync_last_status">Последняя отправка: %1$s · событий: %2$d</string>
+    <string name="sync_last_error">Последняя ошибка: %1$s</string>
+    <string name="sync_in_progress">Синхронизация…</string>
+    <string name="sync_now_button">Синхронизировать сейчас</string>
+    <string name="section_calendars">Календари</string>
+    <string name="calendars_empty">Календари не найдены</string>
+    <string name="section_preview">Ближайшие события (превью)</string>
+    <string name="preview_empty">В ближайшие 36 часов событий нет</string>
+    <string name="untitled_event">(без названия)</string>
+    <string name="calendar_no_account">Локальный календарь</string>
+</resources>
