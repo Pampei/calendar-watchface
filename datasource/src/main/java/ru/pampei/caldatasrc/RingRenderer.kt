@@ -2,44 +2,42 @@ package ru.pampei.caldatasrc
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.RadialGradient
-import android.graphics.Shader
+import android.graphics.SweepGradient
 import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 object RingRenderer {
 
     const val SIZE = 450
     private const val BAND_RADIUS_FRACTION = 212f / 450f
-    private const val STROKE_FRACTION = 26f / 3f / 450f
-    // "Liquid Glass": wide soft glow + translucent body (radial gradient,
-    // transparent light inner rim -> deep outer rim) + bright thin outer-rim
-    // edge. Overlaps are expressed by opacity, not dashes: plain events are
-    // more transparent, overlapping segments denser.
-    // soft halo — liquid glass
-    private const val GLOW_COLOR = 0x2E6FD1FF.toInt()
-    private const val BODY_INNER = 0x4DA8E4FF.toInt()
-    private const val BODY_MID = 0xA66FC3FF.toInt()
-    private const val BODY_OUTER = 0xCC3F9FD8.toInt()
-    private const val EDGE_COLOR = 0x99CDEBFF.toInt()
+    private const val STROKE_FRACTION = 11f / 450f
 
-    private const val NORMAL_ALPHA = 0.55f
-    private const val OVERLAP_ALPHA = 1.0f
+    // "Sapphire Gradient" design:
+    // Each event fades smoothly from a crisp bright sapphire start to a calm tail,
+    // marked by a thin icy start bar so back-to-back transitions read instantly.
+    // Overlaps (coverage >= 2) are highlighted by a slightly denser sapphire body
+    // and a warm amber-gold inner rim along the overlapping span.
+    private const val GLOW_COLOR = 0x2258BCF4.toInt()
+    private const val OUTER_RIM_COLOR = 0x4CB8E6FF.toInt()
+    private const val START_BAR_COLOR = 0xF2E8F8FF.toInt()
+    private const val AMBER_GLOW_COLOR = 0x48F5BE5F.toInt()
+    private const val AMBER_RIM_COLOR = 0xF5F6C468.toInt()
 
-    private fun scaled(color: Int, factor: Float): Int {
-        val a = ((color ushr 24) * factor).toInt().coerceIn(0, 255)
-        return (color and 0x00FFFFFF) or (a shl 24)
-    }
-
-    private class GlassPaints(val glow: Paint, val body: Paint, val edge: Paint)
+    // Small angular breathing room before a new event's start bar when events touch.
+    private const val START_GAP_DEGREES = 0.45f
 
     private data class ClippedEvent(
         val start: Long,
         val end: Long,
-        val drawStartDot: Boolean,
+        val origStart: Long,
+        val origEnd: Long,
+        val drawStartMarker: Boolean,
     )
 
     internal data class ArcSegment(
@@ -50,10 +48,17 @@ object RingRenderer {
         val capEnd: Boolean,
     )
 
+    private data class ElementarySpan(
+        val start: Long,
+        val end: Long,
+        val overlapped: Boolean,
+        val leadEvent: ClippedEvent,
+    )
+
     /**
      * Flattens overlapping intervals into disjoint elementary segments, merges
      * adjacent segments with the same overlap state, and marks which ends are
-     * free outer endpoints (needing rounded caps) vs internal junctions.
+     * free outer endpoints vs internal junctions.
      */
     internal fun buildSegments(
         intervals: List<Pair<Long, Long>>,
@@ -137,7 +142,9 @@ object RingRenderer {
                 ClippedEvent(
                     start = s,
                     end = e,
-                    drawStartDot = ev.start in windowStart until resolvedWindowEnd,
+                    origStart = ev.start,
+                    origEnd = ev.end,
+                    drawStartMarker = ev.start in windowStart until resolvedWindowEnd,
                 )
             }
         }
@@ -151,137 +158,253 @@ object RingRenderer {
         )
         if (segments.isEmpty()) return bitmap
 
+        val spans = buildElementarySpans(clipped)
+        if (spans.isEmpty()) return bitmap
+
+        val markerStarts = LinkedHashSet<Long>()
+        for (ev in clipped) {
+            if (ev.drawStartMarker) markerStarts += ev.start
+        }
+
         val canvas = Canvas(bitmap)
         val cx = size / 2f
         val cy = size / 2f
         val bandRadius = size * BAND_RADIUS_FRACTION
         val sw = size * STROKE_FRACTION
-        val gradRadius = bandRadius + sw * 0.8f
 
-        val stops = floatArrayOf(
-            0f,
-            (bandRadius - sw / 2f) / gradRadius,
-            bandRadius / gradRadius,
-            (bandRadius + sw / 2f) / gradRadius,
-            1f,
-        )
-        fun glassPaints(alpha: Float, cap: Paint.Cap): GlassPaints = GlassPaints(
-            glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeCap = cap
-                strokeWidth = sw * 1.7f
-                color = scaled(GLOW_COLOR, alpha)
-            },
-            body = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeCap = cap
-                strokeWidth = sw
-                shader = RadialGradient(
-                    cx, cy, gradRadius,
-                    intArrayOf(0, scaled(BODY_INNER, alpha), scaled(BODY_MID, alpha), scaled(BODY_OUTER, alpha), 0),
-                    stops,
-                    Shader.TileMode.CLAMP,
-                )
-            },
-            edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeCap = cap
-                strokeWidth = sw * 0.16f
-                color = scaled(EDGE_COLOR, alpha)
-            },
-        )
-        val normalRound = glassPaints(NORMAL_ALPHA, Paint.Cap.ROUND)
-        val overlapRound = glassPaints(OVERLAP_ALPHA, Paint.Cap.ROUND)
-        val normalButt = glassPaints(NORMAL_ALPHA, Paint.Cap.BUTT)
-        val overlapButt = glassPaints(OVERLAP_ALPHA, Paint.Cap.BUTT)
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = 0x99FFFFFF.toInt()
+        // 1) Subtle ambient sapphire glow along occupied segments (single-pass).
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+            strokeWidth = sw * 1.45f
+            color = GLOW_COLOR
         }
-
         for (seg in segments) {
-            val roundPaints = if (seg.overlapped) overlapRound else normalRound
-            val buttPaints = if (seg.overlapped) overlapButt else normalButt
-            drawGlassSegment(seg, timeZone, size, cx, cy, bandRadius, sw, roundPaints, buttPaints, canvas)
-        }
-
-        val dotStarts = LinkedHashSet<Long>()
-        for (ev in clipped) {
-            if (!ev.drawStartDot || !dotStarts.add(ev.start)) continue
-            val a0 = angle12(ev.start, timeZone)
-            val rad = Math.toRadians(a0.toDouble())
-            canvas.drawCircle(
-                cx + bandRadius * cos(rad).toFloat(),
-                cy + bandRadius * sin(rad).toFloat(),
-                sw * 0.30f,
-                dotPaint,
+            val a0 = angle12(seg.start, timeZone)
+            val sweep = sweepDegrees(seg.start, seg.end, timeZone)
+            if (sweep <= 0f) continue
+            canvas.drawArc(
+                cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius,
+                a0, sweep, false, glowPaint,
             )
         }
+
+        // 2) Single-pass sapphire gradient body for each elementary span.
+        // Every pixel is painted once using the phase of the most recently started
+        // active event so 2-way and 3-way overlaps never compound alpha.
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+            strokeWidth = sw
+        }
+        for (span in spans) {
+            val a0 = angle12(span.start, timeZone)
+            val rawSweep = sweepDegrees(span.start, span.end, timeZone)
+            if (rawSweep <= 0f) continue
+
+            val trimEnd = if (span.end in markerStarts && rawSweep > START_GAP_DEGREES * 2f) {
+                START_GAP_DEGREES
+            } else {
+                0f
+            }
+            val sweep = rawSweep - trimEnd
+            if (sweep <= 0f) continue
+
+            val ev = span.leadEvent
+            val origDur = (ev.origEnd - ev.origStart).coerceAtLeast(1L).toDouble()
+            val pStart = ((span.start - ev.origStart).toDouble() / origDur).toFloat().coerceIn(0f, 1f)
+            val pEnd = ((span.end - ev.origStart).toDouble() / origDur).toFloat().coerceIn(0f, 1f)
+
+            bodyPaint.shader = buildSapphireSweepGradient(
+                cx = cx,
+                cy = cy,
+                startAngle = a0,
+                sweepAngle = sweep,
+                pStart = pStart,
+                pEnd = pEnd,
+                overlapped = span.overlapped,
+            )
+            canvas.drawArc(
+                cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius,
+                a0, sweep, false, bodyPaint,
+            )
+        }
+
+        // 3) Crisp thin outer highlight along each occupied segment.
+        val outerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+            strokeWidth = sw * 0.11f
+            color = OUTER_RIM_COLOR
+        }
+        val outerR = bandRadius + sw * 0.44f
+        for (span in spans) {
+            val a0 = angle12(span.start, timeZone)
+            val rawSweep = sweepDegrees(span.start, span.end, timeZone)
+            if (rawSweep <= 0f) continue
+            val trimEnd = if (span.end in markerStarts && rawSweep > START_GAP_DEGREES * 2f) {
+                START_GAP_DEGREES
+            } else {
+                0f
+            }
+            val sweep = rawSweep - trimEnd
+            if (sweep <= 0f) continue
+            canvas.drawArc(
+                cx - outerR, cy - outerR, cx + outerR, cy + outerR,
+                a0, sweep, false, outerRimPaint,
+            )
+        }
+
+        // 4) Warm amber-gold inner rim strictly along overlap segments (coverage >= 2).
+        val amberR = bandRadius - sw * 0.44f
+        val amberGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+            strokeWidth = sw * 0.48f
+            color = AMBER_GLOW_COLOR
+        }
+        val amberRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.BUTT
+            strokeWidth = sw * 0.24f
+            color = AMBER_RIM_COLOR
+        }
+        for (seg in segments) {
+            if (!seg.overlapped) continue
+            val a0 = angle12(seg.start, timeZone)
+            val sweep = sweepDegrees(seg.start, seg.end, timeZone)
+            if (sweep <= 0f) continue
+            canvas.drawArc(
+                cx - amberR, cy - amberR, cx + amberR, cy + amberR,
+                a0, sweep, false, amberGlowPaint,
+            )
+            canvas.drawArc(
+                cx - amberR, cy - amberR, cx + amberR, cy + amberR,
+                a0, sweep, false, amberRimPaint,
+            )
+        }
+
+        // 5) Crisp icy radial start bar at the beginning of each event inside the window.
+        if (markerStarts.isNotEmpty()) {
+            val startBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.BUTT
+                strokeWidth = sw * 0.22f
+                color = START_BAR_COLOR
+            }
+            val rIn = bandRadius - sw * 0.50f
+            val rOut = bandRadius + sw * 0.50f
+            for (t in markerStarts) {
+                val rad = Math.toRadians(angle12(t, timeZone).toDouble())
+                val cosA = cos(rad).toFloat()
+                val sinA = sin(rad).toFloat()
+                canvas.drawLine(
+                    cx + rIn * cosA,
+                    cy + rIn * sinA,
+                    cx + rOut * cosA,
+                    cy + rOut * sinA,
+                    startBarPaint,
+                )
+            }
+        }
+
         return bitmap
     }
 
-    private fun drawGlassSegment(
-        seg: ArcSegment,
-        timeZone: TimeZone,
-        size: Int,
-        cx: Float,
-        cy: Float,
-        bandRadius: Float,
-        sw: Float,
-        roundPaints: GlassPaints,
-        buttPaints: GlassPaints,
-        canvas: Canvas,
-    ) {
-        val a0 = angle12(seg.start, timeZone)
-        val sweep = sweepDegrees(seg.start, seg.end, timeZone)
-        if (sweep <= 0f) return
-
-        // Standalone segment with both outer ends free: draw in a single ROUND pass.
-        if (seg.capStart && seg.capEnd && sweep < 359.95f) {
-            drawArcLayers(a0, sweep, cx, cy, bandRadius, sw, roundPaints, canvas)
-            return
+    private fun buildElementarySpans(clipped: List<ClippedEvent>): List<ElementarySpan> {
+        val points = sortedSetOf<Long>()
+        for (ev in clipped) {
+            if (ev.end > ev.start) {
+                points += ev.start
+                points += ev.end
+            }
         }
+        val pts = points.toList()
+        if (pts.size < 2) return emptyList()
 
-        // Segment touches a neighbor on at least one side (or forms a full 360° ring):
-        // draw the arc body with BUTT caps so adjacent segments never double-blend at junctions,
-        // and clip rounded half-caps strictly outside any free outer end.
-        drawArcLayers(a0, sweep, cx, cy, bandRadius, sw, buttPaints, canvas)
-
-        if (seg.capStart) {
-            canvas.save()
-            canvas.rotate(a0, cx, cy)
-            canvas.clipRect(cx, 0f, size.toFloat(), cy)
-            // Body lies in y > cy (clipped out); only the outer semicircle in y <= cy draws.
-            drawArcLayers(0f, 1f, cx, cy, bandRadius, sw, roundPaints, canvas)
-            canvas.restore()
+        val result = mutableListOf<ElementarySpan>()
+        for (i in 0 until pts.size - 1) {
+            val s = pts[i]
+            val e = pts[i + 1]
+            if (e <= s) continue
+            val active = clipped.filter { it.start < e && it.end > s }
+            if (active.isEmpty()) continue
+            // Pick the most recently started active event (tie-break by shortest end)
+            // so each new event introduces a fresh bright sapphire edge while keeping
+            // deterministic single-pass rendering regardless of input order or 3-way overlap.
+            val lead = active.maxWith(
+                compareBy<ClippedEvent> { it.origStart }.thenByDescending { it.origEnd },
+            )
+            result += ElementarySpan(
+                start = s,
+                end = e,
+                overlapped = active.size >= 2,
+                leadEvent = lead,
+            )
         }
-        if (seg.capEnd) {
-            canvas.save()
-            canvas.rotate(a0 + sweep, cx, cy)
-            canvas.clipRect(cx, cy, size.toFloat(), size.toFloat())
-            // Body lies in y < cy (clipped out); only the outer semicircle in y >= cy draws.
-            drawArcLayers(-1f, 1f, cx, cy, bandRadius, sw, roundPaints, canvas)
-            canvas.restore()
-        }
+        return result
     }
 
-    private fun drawArcLayers(
-        startAngle: Float,
-        sweepAngle: Float,
+    private fun sapphireColor(progress: Float, overlapped: Boolean): Int {
+        val p = progress.coerceIn(0f, 1f)
+        val curve = (1.0 - p).pow(if (overlapped) 1.25 else 1.40).toFloat()
+        val alphaFrac = if (overlapped) {
+            0.66f * curve + 0.24f
+        } else {
+            0.64f * curve + 0.14f
+        }
+        val a = (alphaFrac * 255f).toInt().coerceIn(0, 255)
+        // Subtle cool-to-deep sapphire tint shift along the event duration.
+        val r = (74f + 44f * curve).toInt().coerceIn(0, 255)
+        val g = (166f + 44f * curve).toInt().coerceIn(0, 255)
+        val b = (224f + 30f * curve).toInt().coerceIn(0, 255)
+        return Color.argb(a, r, g, b)
+    }
+
+    private fun buildSapphireSweepGradient(
         cx: Float,
         cy: Float,
-        bandRadius: Float,
-        sw: Float,
-        paints: GlassPaints,
-        canvas: Canvas,
-    ) {
-        // 1) soft glow
-        canvas.drawArc(cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius, startAngle, sweepAngle, false, paints.glow)
-        // 2) translucent glass body
-        canvas.drawArc(cx - bandRadius, cy - bandRadius, cx + bandRadius, cy + bandRadius, startAngle, sweepAngle, false, paints.body)
-        // 3) bright edge highlight on the outer rim
-        val r = bandRadius + sw * 0.30f
-        canvas.drawArc(cx - r, cy - r, cx + r, cy + r, startAngle, sweepAngle, false, paints.edge)
+        startAngle: Float,
+        sweepAngle: Float,
+        pStart: Float,
+        pEnd: Float,
+        overlapped: Boolean,
+    ): SweepGradient {
+        val samples = 8
+        val padDeg = if (sweepAngle < 354f) 2f else 0f
+        val startCol = sapphireColor(pStart, overlapped)
+        val endCol = sapphireColor(pEnd, overlapped)
+
+        val colors = ArrayList<Int>(samples + 4)
+        val positions = ArrayList<Float>(samples + 4)
+
+        if (padDeg > 0f) {
+            colors += startCol
+            positions += 0f
+        }
+        for (i in 0..samples) {
+            val t = i.toFloat() / samples
+            val p = pStart + (pEnd - pStart) * t
+            val deg = padDeg + sweepAngle * t
+            colors += sapphireColor(p, overlapped)
+            positions += (deg / 360f).coerceIn(0f, 1f)
+        }
+        val lastPos = positions.last()
+        if (lastPos < 0.999f) {
+            val tailPos = ((padDeg + sweepAngle + 1f) / 360f).coerceAtMost(0.999f)
+            if (tailPos > lastPos) {
+                colors += endCol
+                positions += tailPos
+            }
+            // Match pos 1f to pos 0f so Skia never bleeds endCol across the 0° seam.
+            colors += startCol
+            positions += 1f
+        }
+
+        val gradient = SweepGradient(cx, cy, colors.toIntArray(), positions.toFloatArray())
+        val matrix = Matrix().apply { setRotate(startAngle - padDeg, cx, cy) }
+        gradient.setLocalMatrix(matrix)
+        return gradient
     }
 
     /**
